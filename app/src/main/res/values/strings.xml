@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Clima</string>
+    <string name="notification_channel_name">Cierre del día</string>
+    <string name="notification_channel_desc">Recordatorio diario para saber cómo sentiste la ropa que recomendó Clima.</string>
+    <string name="default_city_name">Ciudad de México</string>
+    <string name="cd_settings">Abrir ajustes</string>
+    <string name="cd_city_picker">Cambiar ciudad</string>
+    <string name="cd_back">Regresar</string>
+    <string name="cd_refresh">Actualizar pronóstico</string>
+</resources>

@@ -1,0 +1,237 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-label="Clima — Pronóstico claro y consejos de vestimenta con IA">
+  <defs>
+    <!-- Deep night-to-sky gradient derived from Clima theme tokens -->
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0A1422"/>
+      <stop offset="52%" stop-color="#0F1B2C"/>
+      <stop offset="100%" stop-color="#123E70"/>
+    </linearGradient>
+
+    <!-- Soft ambient glow behind the app icon (sun + sky echo) -->
+    <radialGradient id="iconGlow" cx="18%" cy="46%" r="36%">
+      <stop offset="0%" stop-color="#4FC3F7" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#155FA0" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0F1B2C" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Warm sunrise glow on top-right horizon -->
+    <radialGradient id="warmGlow" cx="84%" cy="18%" r="42%">
+      <stop offset="0%" stop-color="#FFC83D" stop-opacity="0.13"/>
+      <stop offset="55%" stop-color="#FFB74D" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#123E70" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Thin accent divider gradient -->
+    <linearGradient id="dividerGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#9ACBFF" stop-opacity="0.95"/>
+      <stop offset="48%" stop-color="#FFC83D" stop-opacity="0.80"/>
+      <stop offset="100%" stop-color="#FFC83D" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Icon launcher square background -->
+    <linearGradient id="launcherBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#163F70"/>
+      <stop offset="100%" stop-color="#0D2544"/>
+    </linearGradient>
+
+    <!-- Subtle rounded clip for entire banner card -->
+    <clipPath id="cardClip">
+      <rect x="0" y="0" width="1200" height="360" rx="28" ry="28"/>
+    </clipPath>
+
+    <!-- Tiled line-art weather motif pattern (Alcancía / SD Maid SE style) -->
+    <pattern id="weatherPattern" width="180" height="180" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)">
+      <!-- Sun -->
+      <g transform="translate(26,28)" fill="none" stroke="#9ACBFF" stroke-width="1.8" stroke-linecap="round" opacity="0.085">
+        <circle cx="14" cy="14" r="6"/>
+        <line x1="14" y1="2" x2="14" y2="5"/>
+        <line x1="14" y1="23" x2="14" y2="26"/>
+        <line x1="2" y1="14" x2="5" y2="14"/>
+        <line x1="23" y1="14" x2="26" y2="14"/>
+        <line x1="5.5" y1="5.5" x2="7.7" y2="7.7"/>
+        <line x1="20.3" y1="20.3" x2="22.5" y2="22.5"/>
+        <line x1="22.5" y1="5.5" x2="20.3" y2="7.7"/>
+        <line x1="7.7" y1="20.3" x2="5.5" y2="22.5"/>
+      </g>
+      <!-- Cloud -->
+      <g transform="translate(108,24)" fill="none" stroke="#E8EEF7" stroke-width="1.8" stroke-linejoin="round" opacity="0.07">
+        <path d="M9,22 L28,22 A6,6 0 0,0 28,10 A7.5,7.5 0 0,0 14,7.5 A5.5,5.5 0 0,0 9,22 Z"/>
+      </g>
+      <!-- Rain drops -->
+      <g transform="translate(132,108)" fill="none" stroke="#5BB6FF" stroke-width="1.9" stroke-linecap="round" opacity="0.09">
+        <line x1="6" y1="4" x2="2" y2="14"/>
+        <line x1="16" y1="8" x2="12" y2="18"/>
+        <line x1="26" y1="3" x2="22" y2="13"/>
+      </g>
+      <!-- Lightning bolt -->
+      <g transform="translate(64,86)" fill="none" stroke="#FFC83D" stroke-width="1.8" stroke-linejoin="round" opacity="0.08">
+        <polygon points="14,2 5,15 12,15 9,26 20,12 13,12"/>
+      </g>
+      <!-- Crescent moon + star -->
+      <g transform="translate(20,124)" fill="none" stroke="#F2E6B8" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" opacity="0.085">
+        <path d="M18,6 A10,10 0 1,0 24,22 A8,8 0 1,1 18,6 Z"/>
+        <circle cx="24" cy="7" r="1.4" fill="#F2E6B8"/>
+      </g>
+      <!-- Wind curves -->
+      <g transform="translate(88,144)" fill="none" stroke="#9FB0C9" stroke-width="1.7" stroke-linecap="round" opacity="0.075">
+        <path d="M2,8 L22,8 A4,4 0 1,0 18,4"/>
+        <path d="M6,15 L28,15 A3.5,3.5 0 1,1 24.5,18.5"/>
+      </g>
+    </pattern>
+
+    <!-- Soft drop shadow for the flat icon container only -->
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#050B14" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <!-- Layer 1: Base gradient -->
+    <rect x="0" y="0" width="1200" height="360" fill="url(#bgGrad)"/>
+
+    <!-- Layer 2: Soft atmospheric radial glows -->
+    <rect x="0" y="0" width="1200" height="360" fill="url(#iconGlow)"/>
+    <rect x="0" y="0" width="1200" height="360" fill="url(#warmGlow)"/>
+
+    <!-- Layer 3: Concentric radar/sky arcs (echoes ClimaBackgroundCanvas & Alcancía) -->
+    <g fill="none" stroke="#9ACBFF">
+      <circle cx="960" cy="185" r="130" stroke-width="1.2" opacity="0.07"/>
+      <circle cx="960" cy="185" r="220" stroke-width="1.2" opacity="0.06"/>
+      <circle cx="960" cy="185" r="320" stroke-width="1.2" opacity="0.05"/>
+      <circle cx="960" cy="185" r="430" stroke-width="1.0" opacity="0.035"/>
+    </g>
+
+    <!-- Layer 4: Subtle tiled weather line-art pattern -->
+    <rect x="0" y="0" width="1200" height="360" fill="url(#weatherPattern)"/>
+
+    <!-- Layer 5: Floating decorative weather sparkles -->
+    <g fill="#FFF5CC" opacity="0.45">
+      <path d="M1084,56 L1087,64 L1095,67 L1087,70 L1084,78 L1081,70 L1073,67 L1081,64 Z"/>
+      <circle cx="1124" cy="112" r="2.2" fill="#9ACBFF" opacity="0.65"/>
+      <circle cx="1042" cy="128" r="1.8" fill="#FFF5CC" opacity="0.55"/>
+      <circle cx="62" cy="68" r="2.0" fill="#9ACBFF" opacity="0.50"/>
+      <circle cx="76" cy="296" r="2.2" fill="#FFC83D" opacity="0.45"/>
+    </g>
+
+    <!-- Layer 6: Subtle top highlight sheen -->
+    <rect x="0" y="0" width="1200" height="2" fill="#FFFFFF" opacity="0.08"/>
+
+    <!-- LEFT: Rounded-square glass frame holding Clima's flat geometric weather icon -->
+    <g transform="translate(102,78)">
+      <!-- Outer translucent squircle frame (Alcancía signature) -->
+      <rect x="0" y="0" width="204" height="204" rx="46" ry="46" fill="#102542" fill-opacity="0.58" stroke="#9ACBFF" stroke-opacity="0.22" stroke-width="1.5"/>
+
+      <!-- Inner Clima launcher tile (#112F55 derived) -->
+      <g filter="url(#softShadow)">
+        <rect x="18" y="18" width="168" height="168" rx="36" ry="36" fill="url(#launcherBg)" stroke="#9ACBFF" stroke-opacity="0.18" stroke-width="1"/>
+      </g>
+
+      <!-- Flat geometric weather model (Clima HeroWeatherModels palette: zero gradients on shapes) -->
+      <g transform="translate(18,18)">
+        <!-- Back soft cloud hint for depth -->
+        <g transform="translate(88,42)" fill="#9FB0C9" opacity="0.42">
+          <rect x="6" y="18" width="46" height="20" rx="10"/>
+          <circle cx="23" cy="18" r="12"/>
+          <circle cx="38" cy="21" r="9"/>
+        </g>
+
+        <!-- Flat Sun with rounded rays (#FFB020 / #FFC83D / #FFE08A) -->
+        <g transform="translate(66,64)">
+          <g stroke="#FFB020" stroke-width="6.5" stroke-linecap="round">
+            <line x1="0" y1="-39" x2="0" y2="-30"/>
+            <line x1="0" y1="30" x2="0" y2="39"/>
+            <line x1="-39" y1="0" x2="-30" y2="0"/>
+            <line x1="30" y1="0" x2="39" y2="0"/>
+            <line x1="-27.5" y1="-27.5" x2="-21.2" y2="-21.2"/>
+            <line x1="21.2" y1="21.2" x2="27.5" y2="27.5"/>
+            <line x1="27.5" y1="-27.5" x2="21.2" y2="-21.2"/>
+            <line x1="-21.2" y1="21.2" x2="-27.5" y2="27.5"/>
+          </g>
+          <circle cx="0" cy="0" r="24" fill="#FFC83D"/>
+          <circle cx="0" cy="0" r="14.5" fill="#FFE08A"/>
+        </g>
+
+        <!-- Flat Foreground Cloud (#E8EEF7) -->
+        <g fill="#E8EEF7">
+          <rect x="44" y="88" width="96" height="40" rx="20"/>
+          <circle cx="78" cy="86" r="25"/>
+          <circle cx="111" cy="92" r="19"/>
+        </g>
+
+        <!-- Accent flat raindrops (#5BB6FF) -->
+        <g fill="#5BB6FF">
+          <rect x="64" y="134" width="6.5" height="15" rx="3.25" transform="rotate(16 67 141)"/>
+          <rect x="87" y="138" width="6.5" height="15" rx="3.25" transform="rotate(16 90 145)"/>
+          <rect x="110" y="134" width="6.5" height="15" rx="3.25" transform="rotate(16 113 141)"/>
+        </g>
+      </g>
+    </g>
+
+    <!-- RIGHT: Brand Title, Gradient Divider, Bilingual Slogan & Feature Pills -->
+    <g transform="translate(356,0)">
+      <!-- Main App Name -->
+      <text
+        x="0"
+        y="148"
+        fill="#FFFFFF"
+        font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        font-size="88"
+        font-weight="800"
+        letter-spacing="-2">Clima</text>
+
+      <!-- Subtle version tag pill aligned to baseline -->
+      <g transform="translate(260,105)">
+        <rect x="0" y="0" width="60" height="28" rx="14" fill="#1A293F" stroke="#9ACBFF" stroke-opacity="0.38" stroke-width="1.2"/>
+        <text
+          x="30"
+          y="19"
+          text-anchor="middle"
+          fill="#9ACBFF"
+          font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+          font-size="13.5"
+          font-weight="700">v1.0</text>
+      </g>
+
+      <!-- Thin gradient divider (Alcancía style) -->
+      <rect x="2" y="168" width="540" height="2.4" rx="1.2" fill="url(#dividerGrad)"/>
+
+      <!-- Bilingual Slogan -->
+      <text
+        x="2"
+        y="202"
+        fill="#E7EFFA"
+        font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        font-size="20"
+        font-weight="500">Pronóstico claro y consejos de vestimenta con IA</text>
+      <text
+        x="2"
+        y="230"
+        fill="#A8BCD6"
+        font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        font-size="18"
+        font-weight="400">Clear forecast &amp; AI outfit tips</text>
+
+      <!-- Bottom Feature Pills (4 compact cards) -->
+      <g transform="translate(0,254)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600">
+        <!-- Pill 1: Open-Meteo -->
+        <rect x="0" y="0" width="124" height="34" rx="17" fill="#13263E" fill-opacity="0.9" stroke="#5BB6FF" stroke-opacity="0.38" stroke-width="1.2"/>
+        <text x="62" y="22" text-anchor="middle" fill="#DCEBFF">Open-Meteo</text>
+
+        <!-- Pill 2: Material You Expressive -->
+        <rect x="136" y="0" width="212" height="34" rx="17" fill="#13263E" fill-opacity="0.9" stroke="#9ACBFF" stroke-opacity="0.38" stroke-width="1.2"/>
+        <text x="242" y="22" text-anchor="middle" fill="#DCEBFF">Material You Expressive</text>
+
+        <!-- Pill 3: Gemini IA opcional -->
+        <rect x="360" y="0" width="174" height="34" rx="17" fill="#13263E" fill-opacity="0.9" stroke="#9ACBFF" stroke-opacity="0.38" stroke-width="1.2"/>
+        <text x="447" y="22" text-anchor="middle" fill="#DCEBFF">Gemini IA opcional</text>
+
+        <!-- Pill 4: Apache-2.0 (warm gold accent like Alcancía's FLOSS pill) -->
+        <rect x="546" y="0" width="128" height="34" rx="17" fill="#2A2416" fill-opacity="0.9" stroke="#FFC83D" stroke-opacity="0.58" stroke-width="1.2"/>
+        <text x="610" y="22" text-anchor="middle" fill="#FFD970">Apache-2.0</text>
+      </g>
+    </g>
+
+    <!-- Subtle rounded border frame -->
+    <rect x="0.75" y="0.75" width="1198.5" height="358.5" rx="27.25" ry="27.25" fill="none" stroke="#9ACBFF" stroke-opacity="0.16" stroke-width="1.5"/>
+  </g>
+</svg>

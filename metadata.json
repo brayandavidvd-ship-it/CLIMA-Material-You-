@@ -1,0 +1,6 @@
+{
+  "name": "Clima",
+  "description": "App de clima en español con perfil térmico local y consejos de vestimenta con IA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

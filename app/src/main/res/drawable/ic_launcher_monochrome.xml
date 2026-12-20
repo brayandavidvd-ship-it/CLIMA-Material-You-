@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Bold geometric sun + cloud silhouette inside 66dp safe zone (21..87) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M45,30 A15,15 0 1,1 30.3,47.8 A18,18 0 0,1 48,40 A15.5,15.5 0 0,1 59.8,45.5 A15,15 0 0,0 45,30 Z" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M42,74 L71,74 A11,11 0 0,0 71,52 A13,13 0 0,0 46.8,48.2 A10,10 0 0,0 42,74 Z" />
+</vector>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Clima" parent="android:Theme.DeviceDefault.NoActionBar" />
+
+    <style name="Theme.Clima.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#112F55</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.Clima</item>
+    </style>
+</resources>
