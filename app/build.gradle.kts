@@ -14,7 +14,7 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.clima.vqmzpt"
+    applicationId = "io.github.brayandavidvd_ship_it.clima"
     minSdk = 24
     targetSdk = 37
     versionCode = 6
