@@ -169,8 +169,6 @@ No user accounts, no ads, and no third-party analytics or trackers.
   </table>
 </div>
 
-> *Nota / Note:* Las capturas se leen directamente de `fastlane/metadata/android/en-US/images/phoneScreenshots/` (`1.png`–`4.png`). Si agregas o quitas imágenes (por ejemplo `5.png`), ajusta las columnas correspondientes en esta tabla. / *Screenshots are served directly from `fastlane/metadata/android/en-US/images/phoneScreenshots/` (`1.png`–`4.png`). If you add or remove images (e.g., `5.png`), update the columns in this table accordingly.*
-
 ---
 
 ## Compilar / Build
