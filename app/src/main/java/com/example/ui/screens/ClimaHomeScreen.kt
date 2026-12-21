@@ -118,6 +118,7 @@ fun ClimaHomeScreen(
   var homeViewportRect by remember { mutableStateOf<Rect?>(null) }
   var hourlyViewportRect by remember { mutableStateOf<Rect?>(null) }
   var dailyViewportRect by remember { mutableStateOf<Rect?>(null) }
+  var topBarBoundsInWindow by remember { mutableStateOf<Rect?>(null) }
 
   var showLocationRationale by rememberSaveable { mutableStateOf(false) }
   var pendingUseLocation by rememberSaveable { mutableStateOf(false) }
@@ -469,7 +470,11 @@ fun ClimaHomeScreen(
         collapseProgressProvider = { collapseProgress },
         onCityClick = { showCitySheet = true },
         onSettingsClick = onOpenSettings,
-        modifier = Modifier.align(Alignment.TopCenter),
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .onGloballyPositioned { coords ->
+            topBarBoundsInWindow = coords.boundsInWindow()
+          },
       )
 
       // Expressive top loading indicator when refreshing existing cached weather (C4e)
@@ -481,6 +486,9 @@ fun ClimaHomeScreen(
             .size(28.dp),
         )
       }
+
+      val isCapsuleVisible = weather != null && collapseProgress > 0.18f
+      val capsuleBottomInWindow = if (isCapsuleVisible) topBarBoundsInWindow?.bottom else null
 
       // A3 + EC3 + C4: Floating anchored mini menu for Hourly & Daily10 capsules
       forecastMenuTarget?.let { activeTarget ->
@@ -501,6 +509,7 @@ fun ClimaHomeScreen(
             visibleDayBounds = visibleDayBounds,
             hourlyViewportRect = hourlyViewportRect,
             dailyViewportRect = dailyViewportRect,
+            topObstacleBottomInWindow = capsuleBottomInWindow,
             sharedIconClock = sharedIconClockSec,
             onSwitchTarget = { next ->
               forecastMenuTarget = next
@@ -530,6 +539,7 @@ fun ClimaHomeScreen(
               animationsEnabled = animationsEnabled,
               isResumed = isResumed,
               ambientPhase = ambientPhase,
+              topObstacleBottomInWindow = capsuleBottomInWindow,
               onRequestClose = { isDetailSheetOpen = false },
               onDismissComplete = {
                 selectedWidget = null

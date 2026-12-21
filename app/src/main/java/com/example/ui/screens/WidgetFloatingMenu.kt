@@ -3,6 +3,8 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -13,15 +15,18 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
@@ -50,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
@@ -122,6 +128,7 @@ fun WidgetFloatingMenuOverlay(
   animationsEnabled: Boolean,
   isResumed: Boolean,
   ambientPhase: Float = 0f,
+  topObstacleBottomInWindow: Float? = null,
   onRequestClose: () -> Unit,
   onDismissComplete: () -> Unit,
 ) {
@@ -321,12 +328,22 @@ fun WidgetFloatingMenuOverlay(
     val fullW = with(density) { maxWidth.toPx() }
     val fullH = with(density) { maxHeight.toPx() }
     val safeMarginPx = with(density) { 14.dp.toPx() }
-    val safeTopPx = with(density) { 78.dp.toPx() }
-    val safeBottomPx = with(density) { 26.dp.toPx() }
-    val maxAllowedMenuH = (fullH - safeTopPx - safeBottomPx).coerceAtLeast(with(density) { 220.dp.toPx() })
+    val verticalMarginPx = with(density) { 12.dp.toPx() }
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+    val safeTopPx = if (topObstacleBottomInWindow != null) {
+      val capsuleBottomLocal = (topObstacleBottomInWindow - overlayWindowPos.y).coerceAtLeast(statusBarTopPx)
+      capsuleBottomLocal + with(density) { 6.dp.toPx() }
+    } else {
+      statusBarTopPx + verticalMarginPx
+    }
+    val safeBottomPx = navBarBottomPx + verticalMarginPx
+    val availableBetweenBoundsPx = (fullH - safeTopPx - safeBottomPx).coerceAtLeast(with(density) { 180.dp.toPx() })
+    val maxAllowedMenuH = minOf(fullH * 0.80f, availableBetweenBoundsPx)
     val maxAllowedMenuHDp = with(density) { maxAllowedMenuH.toDp() }
     val gapPx = with(density) { 10.dp.toPx() }
     val targetMenuW = (fullW - safeMarginPx * 2f).coerceAtMost(with(density) { 384.dp.toPx() })
+    val isScrollable = isInitialMeasured && measuredMenuHeightPx > maxAllowedMenuH + 1f
     val effectiveMenuH = measuredMenuHeightPx.coerceAtMost(maxAllowedMenuH)
 
     val startRect = if (originRectInWindow != null) {
@@ -402,7 +419,7 @@ fun WidgetFloatingMenuOverlay(
     val baseCorner = lerp(lerp(24.dp, 30.dp, p.coerceIn(0f, 1f)), 0.dp, ep)
     val resolvedCorner = maxOf(baseCorner, backCorner)
     val containerColor = lerpColor(tokens.opaqueCardBg.copy(alpha = 1f), palette.deepBg, ep)
-    val isVisibleToUser = isInitialMeasured || !animationsEnabled
+    val isVisibleToUser = isInitialMeasured
 
     // Dimmed Scrim — only absorbs taps while open so closing doesn't swallow taps
     Box(
@@ -463,142 +480,177 @@ fun WidgetFloatingMenuOverlay(
         // FLOATING MENU LAYER (no swipe-to-expand; ONLY ↗ button expands to full-screen)
         if (ep < 0.5f) {
           val menuScroll = rememberScrollState()
-          Column(
+          val showBottomFade = isScrollable && menuScroll.canScrollForward
+          val bottomFadeAlpha by animateFloatAsState(
+            targetValue = if (showBottomFade) 1f else 0f,
+            animationSpec = tween(durationMillis = if (animationsEnabled) 180 else 0),
+            label = "widgetMenuScrollFade",
+          )
+          Box(
             modifier = Modifier
               .requiredWidth(with(density) { targetMenuW.toDp() })
-              .onSizeChanged { size ->
-                if (ep <= 0.01f && size.height > 0) {
-                  val hPx = size.height.toFloat()
-                  if (abs(hPx - measuredMenuHeightPx) > 1f) {
-                    measuredMenuHeightPx = hPx
-                  }
-                }
-              }
-              .then(
-                if (menuScroll.maxValue == 0) {
-                  Modifier.pointerInput(Unit) {
-                    detectVerticalDragGestures(
-                      onVerticalDrag = { _, dragAmount ->
-                        dragOffsetY = (dragOffsetY + dragAmount * 0.85f).coerceIn(-160f, 180f)
-                      },
-                      onDragEnd = {
-                        if (abs(dragOffsetY) > 72f) {
-                          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                          onRequestClose()
-                        } else {
-                          dragOffsetY = 0f
-                        }
-                      },
-                      onDragCancel = { dragOffsetY = 0f },
-                    )
-                  }
-                } else {
-                  Modifier
-                },
-              )
-              .verticalScroll(menuScroll)
-              .padding(horizontal = 20.dp, vertical = 16.dp)
-              .graphicsLayer { alpha = menuContentAlpha },
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+              .clipToBounds(),
           ) {
-            // Header row: title + explicit ↗ expand + ✕ close
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .staggeredViewportEntry(0, animationsEnabled, stepDelayMs = 35L, translationOffsetPx = 14f),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-              Text(
-                text = type.titleEs,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = tokens.onCardPrimary,
-                modifier = Modifier.weight(1f),
-              )
-              IconButton(
-                onClick = {
-                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                  expandToFullscreen()
-                },
-                modifier = Modifier
-                  .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                  .testTag("widget_floating_expand"),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.OpenInFull,
-                  contentDescription = "Ampliar a pantalla completa",
-                  tint = palette.accent,
-                  modifier = Modifier.size(20.dp),
-                )
-              }
-              IconButton(
-                onClick = {
-                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                  onRequestClose()
-                },
-                modifier = Modifier
-                  .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                  .testTag("widget_floating_close"),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.Close,
-                  contentDescription = "Cerrar",
-                  tint = tokens.onCardSecondary,
-                  modifier = Modifier.size(20.dp),
-                )
-              }
-            }
-
-            // Local widget details body
             Column(
               modifier = Modifier
                 .fillMaxWidth()
-                .staggeredViewportEntry(1, animationsEnabled, stepDelayMs = 35L, translationOffsetPx = 16f),
-              verticalArrangement = Arrangement.spacedBy(10.dp),
+                .then(
+                  if (!isScrollable) {
+                    Modifier.pointerInput(Unit) {
+                      detectVerticalDragGestures(
+                        onVerticalDrag = { _, dragAmount ->
+                          dragOffsetY = (dragOffsetY + dragAmount * 0.85f).coerceIn(-160f, 180f)
+                        },
+                        onDragEnd = {
+                          if (abs(dragOffsetY) > 72f) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onRequestClose()
+                          } else {
+                            dragOffsetY = 0f
+                          }
+                        },
+                        onDragCancel = { dragOffsetY = 0f },
+                      )
+                    }
+                  } else {
+                    Modifier
+                  },
+                )
+                .verticalScroll(menuScroll, enabled = isScrollable),
             ) {
-              WidgetFloatingBodyContent(
-                type = type,
-                weather = weather,
-                profile = profile,
-                tempUnit = tempUnit,
-                windUnit = windUnit,
-                runInnerAnimations = runMenuAnimations,
-                isResumed = isResumed,
-                ambientPhase = ambientPhase,
-              )
-            }
-
-            // EC2: AI block completely omitted when !hasApiKey (zero blank gap or spacer!)
-            if (hasApiKey) {
-              if (aiState is ContextualAiUiState.Idle) {
-                FilledTonalButton(
-                  onClick = askAi,
-                  shape = RoundedCornerShape(22.dp),
+              // Inner Column measured INSIDE verticalScroll so Constraints.Infinity always yields
+              // the true natural content height regardless of animated Surface height!
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .onSizeChanged { size ->
+                    if (size.height > 0) {
+                      val hPx = size.height.toFloat()
+                      if (abs(hPx - measuredMenuHeightPx) > 1f) {
+                        measuredMenuHeightPx = hPx
+                      }
+                    }
+                  }
+                  .padding(horizontal = 20.dp, vertical = 16.dp)
+                  .graphicsLayer { alpha = menuContentAlpha },
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                // Header row: title + explicit ↗ expand + ✕ close
+                Row(
                   modifier = Modifier
                     .fillMaxWidth()
-                    .sizeIn(minHeight = 48.dp)
-                    .staggeredViewportEntry(2, animationsEnabled, stepDelayMs = 35L, translationOffsetPx = 14f)
-                    .testTag("widget_detail_ask_ai_button"),
+                    .staggeredViewportEntry(0, animationsEnabled, stepDelayMs = 35L, translationOffsetPx = 14f),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                  Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                  Text(
+                    text = type.titleEs,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.onCardPrimary,
+                    modifier = Modifier.weight(1f),
                   )
-                  Spacer(Modifier.width(8.dp))
-                  Text("Preguntar a la IA")
+                  IconButton(
+                    onClick = {
+                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                      expandToFullscreen()
+                    },
+                    modifier = Modifier
+                      .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                      .testTag("widget_floating_expand"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.OpenInFull,
+                      contentDescription = "Ampliar a pantalla completa",
+                      tint = palette.accent,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  }
+                  IconButton(
+                    onClick = {
+                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                      onRequestClose()
+                    },
+                    modifier = Modifier
+                      .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                      .testTag("widget_floating_close"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Close,
+                      contentDescription = "Cerrar",
+                      tint = tokens.onCardSecondary,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  }
                 }
-              } else {
-                ContextualAiResponseCard(
-                  state = aiState,
-                  animationsEnabled = animationsEnabled,
-                  isResumed = isResumed,
-                  isVisible = isOpen && ep < 0.4f,
-                  onRetry = askAi,
-                  modifier = Modifier.staggeredViewportEntry(2, animationsEnabled, stepDelayMs = 35L, translationOffsetPx = 14f),
-                )
+
+                // Local widget details body
+                Column(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredViewportEntry(1, animationsEnabled, stepDelayMs = 35L, translationOffsetPx = 16f),
+                  verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  WidgetFloatingBodyContent(
+                    type = type,
+                    weather = weather,
+                    profile = profile,
+                    tempUnit = tempUnit,
+                    windUnit = windUnit,
+                    runInnerAnimations = runMenuAnimations,
+                    isResumed = isResumed,
+                    ambientPhase = ambientPhase,
+                  )
+                }
+
+                // EC2: AI block completely omitted when !hasApiKey (zero blank gap or spacer!)
+                if (hasApiKey) {
+                  if (aiState is ContextualAiUiState.Idle) {
+                    FilledTonalButton(
+                      onClick = askAi,
+                      shape = RoundedCornerShape(22.dp),
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .sizeIn(minHeight = 48.dp)
+                        .staggeredViewportEntry(2, animationsEnabled, stepDelayMs = 35L, translationOffsetPx = 14f)
+                        .testTag("widget_detail_ask_ai_button"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                      )
+                      Spacer(Modifier.width(8.dp))
+                      Text("Preguntar a la IA")
+                    }
+                  } else {
+                    ContextualAiResponseCard(
+                      state = aiState,
+                      animationsEnabled = animationsEnabled,
+                      isResumed = isResumed,
+                      isVisible = isOpen && ep < 0.4f,
+                      onRetry = askAi,
+                      modifier = Modifier.staggeredViewportEntry(2, animationsEnabled, stepDelayMs = 35L, translationOffsetPx = 14f),
+                    )
+                  }
+                }
               }
+            }
+
+            if (bottomFadeAlpha > 0.01f) {
+              val fadeBase = tokens.opaqueCardBg.copy(alpha = 1f)
+              Box(
+                modifier = Modifier
+                  .align(Alignment.BottomCenter)
+                  .fillMaxWidth()
+                  .height(36.dp)
+                  .graphicsLayer { alpha = bottomFadeAlpha * menuContentAlpha }
+                  .background(
+                    Brush.verticalGradient(
+                      colors = listOf(Color.Transparent, fadeBase),
+                    ),
+                  ),
+              )
             }
           }
         }

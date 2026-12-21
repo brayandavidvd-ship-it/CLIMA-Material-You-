@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,14 +20,17 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -54,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -140,6 +145,7 @@ fun ForecastFloatingMenuOverlay(
   visibleDayBounds: Map<String, Pair<DailyForecastItem, Rect>>,
   hourlyViewportRect: Rect? = null,
   dailyViewportRect: Rect? = null,
+  topObstacleBottomInWindow: Float? = null,
   sharedIconClock: Float? = null,
   onSwitchTarget: (ForecastMenuTarget) -> Unit,
   onRequestClose: () -> Unit,
@@ -298,8 +304,16 @@ fun ForecastFloatingMenuOverlay(
     val fullW = with(density) { maxWidth.toPx() }
     val fullH = with(density) { maxHeight.toPx() }
     val sideMarginPx = with(density) { 16.dp.toPx() }
-    val topSafePx = with(density) { 86.dp.toPx() }
-    val bottomSafePx = with(density) { 28.dp.toPx() }
+    val verticalMarginPx = with(density) { 12.dp.toPx() }
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+    val topSafePx = if (topObstacleBottomInWindow != null) {
+      val capsuleBottomLocal = (topObstacleBottomInWindow - overlayWindowPos.y).coerceAtLeast(statusBarTopPx)
+      capsuleBottomLocal + with(density) { 6.dp.toPx() }
+    } else {
+      statusBarTopPx + verticalMarginPx
+    }
+    val bottomSafePx = navBarBottomPx + verticalMarginPx
     val gapPx = with(density) { 10.dp.toPx() }
 
     val latestTarget by rememberUpdatedState(target)
@@ -309,10 +323,12 @@ fun ForecastFloatingMenuOverlay(
     val latestDayViewport by rememberUpdatedState(dailyViewportRect)
     val latestOverlayPos by rememberUpdatedState(overlayWindowPos)
 
-    val maxAllowedH = (fullH - topSafePx - bottomSafePx).coerceAtLeast(with(density) { 180.dp.toPx() })
+    val availableBetweenBoundsPx = (fullH - topSafePx - bottomSafePx).coerceAtLeast(with(density) { 180.dp.toPx() })
+    val maxAllowedH = minOf(fullH * 0.80f, availableBetweenBoundsPx)
     val desiredW = (fullW - sideMarginPx * 2f).coerceAtMost(with(density) { 380.dp.toPx() })
     val desiredWDp = with(density) { desiredW.toDp() }
-    val desiredH = measuredContentHeightPx.coerceIn(with(density) { 140.dp.toPx() }, maxAllowedH)
+    val isScrollable = isInitialMeasured && measuredContentHeightPx > maxAllowedH + 1f
+    val desiredH = measuredContentHeightPx.coerceAtMost(maxAllowedH).coerceAtLeast(48f)
 
     // Always resolve the live visible capsule rect first so closing matches real scroll/position
     val liveAnchorInWindow = when (target) {
@@ -387,7 +403,7 @@ fun ForecastFloatingMenuOverlay(
     val p = openProgress.value
     val clampedP = p.coerceIn(0f, 1.04f)
     val shapeP = p.coerceIn(0f, 1f)
-    val isVisibleToUser = isInitialMeasured || !animationsEnabled
+    val isVisibleToUser = isInitialMeasured
     val scrimAlpha = if (isVisibleToUser) (shapeP * 0.34f).coerceIn(0f, 0.34f) else 0f
     // Fade inner content out before the container collapses tightly onto the capsule
     val contentAlpha = if (isVisibleToUser) ((shapeP - 0.34f) / 0.56f).coerceIn(0f, 1f) else 0f
@@ -477,8 +493,8 @@ fun ForecastFloatingMenuOverlay(
         .offset { IntOffset(drawLeft.roundToInt(), drawTop.roundToInt()) }
         .then(surfaceSizeModifier)
         .graphicsLayer { alpha = if (isVisibleToUser) swipeFade else 0f }
-        .pointerInput(isOpen) {
-          if (!isOpen) return@pointerInput
+        .pointerInput(isOpen, isScrollable) {
+          if (!isOpen || isScrollable) return@pointerInput
           detectVerticalDragGestures(
             onDragEnd = {
               if (abs(dragOffsetY) > 120f) {
@@ -496,6 +512,13 @@ fun ForecastFloatingMenuOverlay(
         }
         .testTag("forecast_floating_menu_card"),
     ) {
+      val menuScroll = rememberScrollState()
+      val showBottomFade = isScrollable && menuScroll.canScrollForward
+      val bottomFadeAlpha by animateFloatAsState(
+        targetValue = if (showBottomFade) 1f else 0f,
+        animationSpec = tween(durationMillis = if (animationsEnabled) 180 else 0),
+        label = "forecastMenuScrollFade",
+      )
       Box(
         contentAlignment = Alignment.TopCenter,
         modifier = Modifier
@@ -505,19 +528,25 @@ fun ForecastFloatingMenuOverlay(
         Column(
           modifier = Modifier
             .requiredWidth(desiredWDp)
-            .onSizeChanged { size ->
-              if (size.height > 0) {
-                val hPx = size.height.toFloat()
-                if (abs(hPx - measuredContentHeightPx) > 1f) {
-                  measuredContentHeightPx = hPx
+            .verticalScroll(menuScroll, enabled = isScrollable),
+        ) {
+          // Inner Column measured INSIDE verticalScroll so Constraints.Infinity always yields
+          // the true natural content height regardless of animated Surface height!
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .onSizeChanged { size ->
+                if (size.height > 0) {
+                  val hPx = size.height.toFloat()
+                  if (abs(hPx - measuredContentHeightPx) > 1f) {
+                    measuredContentHeightPx = hPx
+                  }
                 }
               }
-            }
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp)
-            .graphicsLayer { alpha = contentAlpha },
-          verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+              .padding(horizontal = 18.dp, vertical = 14.dp)
+              .graphicsLayer { alpha = contentAlpha },
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
         // Subtle drag handle
         Box(
           modifier = Modifier
@@ -708,10 +737,27 @@ fun ForecastFloatingMenuOverlay(
             )
           }
         }
+        }
+        }
+
+        if (bottomFadeAlpha > 0.01f) {
+          val fadeBase = tokens.opaqueCardBg.copy(alpha = 1f)
+          Box(
+            modifier = Modifier
+              .align(Alignment.BottomCenter)
+              .fillMaxWidth()
+              .height(36.dp)
+              .graphicsLayer { alpha = bottomFadeAlpha * contentAlpha }
+              .background(
+                Brush.verticalGradient(
+                  colors = listOf(Color.Transparent, fadeBase),
+                ),
+              ),
+          )
+        }
       }
     }
   }
-}
 }
 
 @Composable
