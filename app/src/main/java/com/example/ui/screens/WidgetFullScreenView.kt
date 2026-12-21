@@ -127,11 +127,11 @@ fun WidgetFullScreenView(
     collapseFraction < 0.88f
 
   val primaryValue = when (type) {
-    WeatherWidgetType.RAIN -> "${weather.rainProbCurrent}%"
+    WeatherWidgetType.RAIN -> UnitFormatter.formatRainProb(weather.rainProbCurrent)
     WeatherWidgetType.WIND -> UnitFormatter.formatWind(weather.windSpeedKmh, windUnit)
-    WeatherWidgetType.UV -> String.format(Locale.US, "%.1f", weather.uvIndex)
-    WeatherWidgetType.HUMIDITY -> "${weather.humidityPercent}%"
-    WeatherWidgetType.PRESSURE -> "${weather.pressureHpa.roundToInt()} hPa"
+    WeatherWidgetType.UV -> UnitFormatter.formatUv(weather.uvIndex)
+    WeatherWidgetType.HUMIDITY -> UnitFormatter.formatHumidity(weather.humidityPercent)
+    WeatherWidgetType.PRESSURE -> UnitFormatter.formatPressure(weather.pressureHpa)
     WeatherWidgetType.VISIBILITY -> UnitFormatter.formatVisibility(weather.visibilityKm, windUnit)
     WeatherWidgetType.APPARENT_TEMP -> UnitFormatter.formatTemp(weather.apparentTempC + profile.personalThermalOffsetC, tempUnit)
     WeatherWidgetType.SUN -> if (weather.currentMinutes in weather.sunriseMinutes..weather.sunsetMinutes) {
@@ -143,14 +143,9 @@ fun WidgetFullScreenView(
   }
 
   val statusSummary = when (type) {
-    WeatherWidgetType.RAIN -> String.format(
-      Locale.US,
-      "%.1f mm actuales · %s",
-      weather.rainMmCurrent,
-      if (weather.rainProbCurrent == 0 && weather.rainMmCurrent <= 0.0) "Sin lluvia prevista ahora" else "Revisa la ventana de lluvia",
-    )
+    WeatherWidgetType.RAIN -> "${UnitFormatter.formatRainMm(weather.rainMmCurrent)} actuales · ${if (weather.rainProbCurrent == 0 && weather.rainMmCurrent <= 0.0) "Sin lluvia prevista ahora" else "Revisa la ventana de lluvia"}"
     WeatherWidgetType.WIND -> "Ráfagas ${UnitFormatter.formatWind(weather.windGustsKmh, windUnit)} desde ${UnitFormatter.formatWindDirectionEs(weather.windDirectionDeg)}"
-    WeatherWidgetType.UV -> "${UnitFormatter.formatUvCategoryEs(weather.uvIndex)} · Máximo hoy ${String.format(Locale.US, "%.0f", weather.daily10.firstOrNull()?.uvIndexMax ?: weather.uvIndex)}"
+    WeatherWidgetType.UV -> "${UnitFormatter.formatUvCategoryEs(weather.uvIndex)} · Máximo hoy ${UnitFormatter.formatUv(weather.daily10.firstOrNull()?.uvIndexMax ?: weather.uvIndex)}"
     WeatherWidgetType.HUMIDITY -> when {
       weather.humidityPercent >= 70 -> "Ambiente húmedo · sensación más intensa"
       weather.humidityPercent <= 35 -> "Ambiente seco · cuida hidratación"
@@ -545,14 +540,14 @@ private fun buildQuickMetrics(
   )
   WeatherWidgetType.UV -> listOf(
     "Nivel actual" to UnitFormatter.formatUvCategoryEs(weather.uvIndex),
-    "Pico hoy" to String.format(Locale.US, "%.1f", weather.daily10.firstOrNull()?.uvIndexMax ?: weather.uvIndex),
+    "Pico hoy" to UnitFormatter.formatUv(weather.daily10.firstOrNull()?.uvIndexMax ?: weather.uvIndex),
   )
   WeatherWidgetType.RAIN -> listOf(
-    "Lluvia ahora" to String.format(Locale.US, "%.1f mm", weather.rainMmCurrent),
-    "Máx. 24 h" to "${weather.hourly24.take(24).maxOfOrNull { it.rainProbability } ?: weather.rainProbCurrent}%",
+    "Lluvia ahora" to UnitFormatter.formatRainMm(weather.rainMmCurrent),
+    "Máx. 24 h" to UnitFormatter.formatRainProb(weather.hourly24.take(24).maxOfOrNull { it.rainProbability } ?: weather.rainProbCurrent),
   )
   WeatherWidgetType.HUMIDITY -> listOf(
-    "Humedad" to "${weather.humidityPercent}%",
+    "Humedad" to UnitFormatter.formatHumidity(weather.humidityPercent),
     "Estado" to when {
       weather.humidityPercent >= 70 -> "Húmedo"
       weather.humidityPercent <= 35 -> "Seco"
@@ -560,7 +555,7 @@ private fun buildQuickMetrics(
     },
   )
   WeatherWidgetType.PRESSURE -> listOf(
-    "Presión" to "${weather.pressureHpa.roundToInt()} hPa",
+    "Presión" to UnitFormatter.formatPressure(weather.pressureHpa),
     "Banda" to when {
       weather.pressureHpa >= 1016.0 -> "Estable / alta"
       weather.pressureHpa < 1005.0 -> "Baja"

@@ -15,6 +15,7 @@ import com.example.model.AppSettings
 import com.example.model.CitySearchResult
 import com.example.model.ClothingAt15C
 import com.example.model.CommuteMode
+import com.example.model.GeminiModel
 import com.example.model.KeyTestResult
 import com.example.model.ProfileSuggestion
 import com.example.model.TemperatureUnit
@@ -62,6 +63,7 @@ data class ClimaUiState(
   val debugAvailable: Boolean = false,
   val debugState: DebugOverrideState = DebugOverrideState(),
   val testModeUnlocked: Boolean = false,
+  val lastRefreshSuccessSeq: Int = 0,
 )
 
 private data class DynamicControlState(
@@ -74,6 +76,7 @@ private data class DynamicControlState(
   val cityQuery: String = "",
   val cityResults: List<CitySearchResult> = emptyList(),
   val isSearchingCities: Boolean = false,
+  val lastRefreshSuccessSeq: Int = 0,
 )
 
 class ClimaViewModel(application: Application) : AndroidViewModel(application) {
@@ -154,6 +157,7 @@ class ClimaViewModel(application: Application) : AndroidViewModel(application) {
       debugAvailable = isTestModeAvailable,
       debugState = debugState,
       testModeUnlocked = persisted.testModeUnlocked,
+      lastRefreshSuccessSeq = ctrl.lastRefreshSuccessSeq,
     )
   }
 
@@ -258,27 +262,74 @@ class ClimaViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  private var isRefreshingWeather = false
+
   fun refreshWeather() {
     viewModelScope.launch {
-      val location = prefs.savedLocationFlow.first()
-      controlState.update { it.copy(isLoadingWeather = it.rawWeather == null, weatherErrorEs = null) }
-      val res = weatherRepo.fetchWeather(location)
-      res.onSuccess { snapshot ->
-        controlState.update {
-          it.copy(rawWeather = snapshot, isLoadingWeather = false, weatherErrorEs = null)
-        }
-      }.onFailure {
-        controlState.update {
-          it.copy(
-            isLoadingWeather = false,
-            weatherErrorEs = if (it.rawWeather == null) {
-              "No pudimos cargar el pronóstico. Revisa tu conexión."
-            } else {
-              null
-            },
-          )
-        }
+      performWeatherRefresh(showGlobalLoading = true)
+    }
+  }
+
+  suspend fun refreshWeatherForPull(): Boolean = performWeatherRefresh(showGlobalLoading = false)
+
+  fun maybeAutoRefreshIfStale(nowMillis: Long = System.currentTimeMillis()) {
+    val state = uiState.value
+    val snapshot = controlState.value.rawWeather ?: return
+    val isForcedByTestMode = state.debugAvailable && state.debugState.enabled
+    if (isForcedByTestMode || isRefreshingWeather) return
+    if (shouldAutoRefresh(snapshot.fetchedAtMillis, nowMillis)) {
+      viewModelScope.launch {
+        performWeatherRefresh(showGlobalLoading = false)
       }
+    }
+  }
+
+  private suspend fun performWeatherRefresh(showGlobalLoading: Boolean): Boolean {
+    if (isRefreshingWeather) return false
+    isRefreshingWeather = true
+    return try {
+      val location = prefs.savedLocationFlow.first()
+      if (showGlobalLoading) {
+        controlState.update { it.copy(isLoadingWeather = it.rawWeather == null, weatherErrorEs = null) }
+      }
+      val res = weatherRepo.fetchWeather(location)
+      res.fold(
+        onSuccess = { snapshot ->
+          controlState.update {
+            it.copy(
+              rawWeather = snapshot,
+              isLoadingWeather = false,
+              weatherErrorEs = null,
+              lastRefreshSuccessSeq = it.lastRefreshSuccessSeq + 1,
+            )
+          }
+          true
+        },
+        onFailure = {
+          controlState.update {
+            it.copy(
+              isLoadingWeather = false,
+              weatherErrorEs = if (it.rawWeather == null) {
+                "No pudimos cargar el pronóstico. Revisa tu conexión."
+              } else {
+                null
+              },
+            )
+          }
+          false
+        },
+      )
+    } finally {
+      isRefreshingWeather = false
+    }
+  }
+
+  companion object {
+    const val AUTO_REFRESH_STALE_MS = 15L * 60L * 1000L
+
+    internal fun shouldAutoRefresh(fetchedAtMillis: Long, nowMillis: Long): Boolean {
+      if (fetchedAtMillis <= 0L) return false
+      return (nowMillis - fetchedAtMillis) > AUTO_REFRESH_STALE_MS
     }
   }
 
@@ -313,6 +364,7 @@ class ClimaViewModel(application: Application) : AndroidViewModel(application) {
         profile = profile,
         tempUnit = settings.temperatureUnit,
         windUnit = settings.windUnit,
+        preferredModel = settings.geminiModel,
       )) {
         is GeminiAdvisorRepository.AdviceFetchResult.Success -> {
           prefs.saveAiCache(
@@ -438,7 +490,7 @@ class ClimaViewModel(application: Application) : AndroidViewModel(application) {
   fun testGeminiKey(rawKey: String) {
     viewModelScope.launch {
       controlState.update { it.copy(keyTestResult = KeyTestResult.Testing) }
-      val result = geminiRepo.testApiKey(rawKey)
+      val result = geminiRepo.testApiKey(rawKey, uiState.value.settings.geminiModel)
       controlState.update { it.copy(keyTestResult = result) }
       if (result is KeyTestResult.Valid) {
         prefs.saveGeminiApiKey(rawKey)
@@ -469,6 +521,10 @@ class ClimaViewModel(application: Application) : AndroidViewModel(application) {
 
   fun resetKeyTestResult() {
     controlState.update { it.copy(keyTestResult = KeyTestResult.Idle) }
+  }
+
+  fun updateGeminiModel(model: GeminiModel) {
+    viewModelScope.launch { prefs.updateGeminiModel(model) }
   }
 
   fun updateTemperatureUnit(unit: TemperatureUnit) {

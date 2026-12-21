@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
@@ -50,6 +51,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -66,12 +68,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.example.data.ai.ContextualAiPrompts
 import com.example.data.ai.ContextualAiStore
 import com.example.data.remote.GeminiAdvisorRepository
 import com.example.model.DailyForecastItem
+import com.example.model.GeminiModel
 import com.example.model.HourlyForecastItem
 import com.example.model.TemperatureUnit
 import com.example.model.UserProfile
@@ -129,6 +133,7 @@ fun ForecastFloatingMenuOverlay(
   windUnit: WindUnit,
   hasApiKey: Boolean,
   apiKey: String,
+  geminiModel: GeminiModel = GeminiModel.FLASH_LITE,
   animationsEnabled: Boolean,
   isResumed: Boolean,
   visibleHourBounds: Map<String, Pair<HourlyForecastItem, Rect>>,
@@ -158,8 +163,6 @@ fun ForecastFloatingMenuOverlay(
   val animHeight = remember { Animatable(0f) }
   var hasPositionedOnce by remember { mutableStateOf(false) }
 
-  var aiState by remember { mutableStateOf<ContextualAiUiState>(ContextualAiUiState.Idle) }
-
   val maxWindForDay: (DailyForecastItem) -> Double? = remember(weather.hourly24) {
     { day ->
       weather.hourly24
@@ -188,18 +191,17 @@ fun ForecastFloatingMenuOverlay(
 
   val (queryId, dataFingerprint, aiPrompt) = queryInfo
 
-  // Load cached response instantaneously whenever target changes (E1 + A5)
-  LaunchedEffect(queryId, dataFingerprint, hasApiKey) {
-    if (!hasApiKey) {
-      aiState = ContextualAiUiState.Idle
-    } else {
-      val cached = store.get(queryId, dataFingerprint)
-      aiState = if (cached != null) {
-        ContextualAiUiState.Success(text = cached.text, fromCache = true)
-      } else {
+  // Synchronous in-memory hydration so frame 1 is always exact (zero flash of stale state)
+  var aiState by remember(queryId, dataFingerprint, hasApiKey) {
+    mutableStateOf<ContextualAiUiState>(
+      if (!hasApiKey) {
         ContextualAiUiState.Idle
-      }
-    }
+      } else {
+        store.get(queryId, dataFingerprint)?.let { cached ->
+          ContextualAiUiState.Success(text = cached.text, fromCache = true)
+        } ?: ContextualAiUiState.Idle
+      },
+    )
   }
 
   val askAi: () -> Unit = {
@@ -209,7 +211,7 @@ fun ForecastFloatingMenuOverlay(
       val activePrompt = aiPrompt
       aiState = ContextualAiUiState.Loading
       scope.launch {
-        when (val result = geminiRepo.fetchShortText(apiKey, activePrompt, maxChars = 640)) {
+        when (val result = geminiRepo.fetchShortText(apiKey, activePrompt, maxChars = 640, preferredModel = geminiModel)) {
           is GeminiAdvisorRepository.ShortTextResult.Success -> {
             store.put(activeQueryId, activeFingerprint, result.text, result.finishReason)
             if (queryId == activeQueryId && dataFingerprint == activeFingerprint) {
@@ -252,15 +254,26 @@ fun ForecastFloatingMenuOverlay(
     onRequestClose()
   }
 
-  LaunchedEffect(isOpen, animationsEnabled) {
+  // ED1: Measure exact content height hidden (alpha=0) before deciding direction or starting open animation.
+  var measuredContentHeightPx by remember { mutableFloatStateOf(0f) }
+  var lockedPlaceAbove by remember { mutableStateOf<Boolean?>(null) }
+  val isInitialMeasured = measuredContentHeightPx > 0f
+
+  // Symmetric spring curve for smooth, identical open and close motion
+  val openCloseSpec = remember {
+    ClimaMotion.spatialSpring<Float>(dampingRatio = 0.84f, stiffness = 320f)
+  }
+
+  LaunchedEffect(isOpen, isInitialMeasured, animationsEnabled) {
     if (isOpen) {
+      if (!isInitialMeasured && animationsEnabled) return@LaunchedEffect
       dragOffsetY = 0f
       if (!animationsEnabled) {
         openProgress.snapTo(1f)
       } else {
         openProgress.animateTo(
           targetValue = 1f,
-          animationSpec = ClimaMotion.spatialSpring(dampingRatio = 0.78f, stiffness = 290f),
+          animationSpec = openCloseSpec,
         )
       }
     } else {
@@ -269,7 +282,7 @@ fun ForecastFloatingMenuOverlay(
       } else {
         openProgress.animateTo(
           targetValue = 0f,
-          animationSpec = ClimaMotion.spatialSpring(dampingRatio = 0.88f, stiffness = 360f),
+          animationSpec = openCloseSpec,
         )
       }
       onDismissComplete()
@@ -296,24 +309,34 @@ fun ForecastFloatingMenuOverlay(
     val latestDayViewport by rememberUpdatedState(dailyViewportRect)
     val latestOverlayPos by rememberUpdatedState(overlayWindowPos)
 
-    // EC2: Measure real content height dynamically so NO empty blank gap appears without API key,
-    // and cards with multi-line AI responses grow freely without clipping!
-    var measuredContentHeightPx by remember { mutableFloatStateOf(0f) }
     val maxAllowedH = (fullH - topSafePx - bottomSafePx).coerceAtLeast(with(density) { 180.dp.toPx() })
-    val fallbackEstimateH = with(density) {
-      when {
-        !hasApiKey -> if (target is ForecastMenuTarget.Hour) 216.dp else 224.dp
-        aiState is ContextualAiUiState.Success -> 340.dp
-        aiState is ContextualAiUiState.Loading -> 290.dp
-        aiState is ContextualAiUiState.Error -> 300.dp
-        else -> 268.dp
-      }.toPx()
-    }
     val desiredW = (fullW - sideMarginPx * 2f).coerceAtMost(with(density) { 380.dp.toPx() })
-    val desiredH = (if (measuredContentHeightPx > 10f) measuredContentHeightPx else fallbackEstimateH)
-      .coerceIn(with(density) { 140.dp.toPx() }, maxAllowedH)
+    val desiredWDp = with(density) { desiredW.toDp() }
+    val desiredH = measuredContentHeightPx.coerceIn(with(density) { 140.dp.toPx() }, maxAllowedH)
 
-    val anchorLocal = target.anchorRectInWindow?.let { r ->
+    // Always resolve the live visible capsule rect first so closing matches real scroll/position
+    val liveAnchorInWindow = when (target) {
+      is ForecastMenuTarget.Hour -> {
+        val raw = visibleHourBounds[target.item.isoTime]?.second ?: target.anchorRectInWindow
+        if (raw != null && hourlyViewportRect != null) {
+          val clipped = raw.intersect(hourlyViewportRect)
+          if (clipped.width > 8f && clipped.height > 8f) clipped else raw
+        } else {
+          raw
+        }
+      }
+      is ForecastMenuTarget.Day -> {
+        val raw = visibleDayBounds[target.item.isoDate]?.second ?: target.anchorRectInWindow
+        if (raw != null && dailyViewportRect != null) {
+          val clipped = raw.intersect(dailyViewportRect)
+          if (clipped.width > 8f && clipped.height > 8f) clipped else raw
+        } else {
+          raw
+        }
+      }
+    }
+
+    val anchorLocal = liveAnchorInWindow?.let { r ->
       Rect(
         left = r.left - overlayWindowPos.x,
         top = r.top - overlayWindowPos.y,
@@ -327,9 +350,13 @@ fun ForecastFloatingMenuOverlay(
       bottom = fullH * 0.48f + with(density) { 120.dp.toPx() },
     )
 
-    val spaceAbove = anchorLocal.top - topSafePx - gapPx
-    val spaceBelow = (fullH - bottomSafePx) - anchorLocal.bottom - gapPx
-    val placeAbove = spaceAbove >= desiredH || spaceAbove >= spaceBelow
+    // Decide placement direction ONCE after real height is measured (never flips during AI growth!)
+    if (isInitialMeasured && lockedPlaceAbove == null) {
+      val spaceAbove = anchorLocal.top - topSafePx - gapPx
+      val spaceBelow = (fullH - bottomSafePx) - anchorLocal.bottom - gapPx
+      lockedPlaceAbove = spaceAbove >= desiredH || spaceAbove >= spaceBelow
+    }
+    val placeAbove = lockedPlaceAbove ?: true
 
     val targetTopPx = if (placeAbove) {
       (anchorLocal.top - gapPx - desiredH).coerceIn(topSafePx, (fullH - bottomSafePx - desiredH).coerceAtLeast(topSafePx))
@@ -339,8 +366,9 @@ fun ForecastFloatingMenuOverlay(
     val targetLeftPx = (anchorLocal.center.x - desiredW / 2f)
       .coerceIn(sideMarginPx, (fullW - sideMarginPx - desiredW).coerceAtLeast(sideMarginPx))
 
-    // Smoothly glide/morph to new bounds when switching capsules or when AI content expands
-    LaunchedEffect(target.key, targetLeftPx, targetTopPx, desiredW, desiredH, animationsEnabled) {
+    // Snap while hidden on first measure; glide/morph smoothly with spring when switching capsules or AI grows
+    LaunchedEffect(isInitialMeasured, target.key, targetLeftPx, targetTopPx, desiredW, desiredH, animationsEnabled) {
+      if (!isInitialMeasured) return@LaunchedEffect
       if (!hasPositionedOnce || !animationsEnabled) {
         animLeft.snapTo(targetLeftPx)
         animTop.snapTo(targetTopPx)
@@ -348,7 +376,7 @@ fun ForecastFloatingMenuOverlay(
         animHeight.snapTo(desiredH)
         hasPositionedOnce = true
       } else {
-        val spec = ClimaMotion.spatialSpring<Float>(dampingRatio = 0.78f, stiffness = 310f)
+        val spec = ClimaMotion.spatialSpring<Float>(dampingRatio = 0.80f, stiffness = 310f)
         launch { animLeft.animateTo(targetLeftPx, spec) }
         launch { animTop.animateTo(targetTopPx, spec) }
         launch { animWidth.animateTo(desiredW, spec) }
@@ -357,13 +385,20 @@ fun ForecastFloatingMenuOverlay(
     }
 
     val p = openProgress.value
-    val scrimAlpha = (p * 0.34f).coerceIn(0f, 0.34f)
-    val contentAlpha = ((p - 0.16f) / 0.65f).coerceIn(0f, 1f)
+    val clampedP = p.coerceIn(0f, 1.04f)
+    val shapeP = p.coerceIn(0f, 1f)
+    val isVisibleToUser = isInitialMeasured || !animationsEnabled
+    val scrimAlpha = if (isVisibleToUser) (shapeP * 0.34f).coerceIn(0f, 0.34f) else 0f
+    // Fade inner content out before the container collapses tightly onto the capsule
+    val contentAlpha = if (isVisibleToUser) ((shapeP - 0.34f) / 0.56f).coerceIn(0f, 1f) else 0f
 
-    val drawLeft = lerp(anchorLocal.left, animLeft.value, p.coerceIn(0f, 1.04f))
-    val drawTop = lerp(anchorLocal.top, animTop.value, p.coerceIn(0f, 1.04f)) + dragOffsetY
-    val drawW = lerp(anchorLocal.width, animWidth.value, p.coerceIn(0f, 1.04f)).coerceAtLeast(56f)
-    val drawH = lerp(anchorLocal.height, animHeight.value, p.coerceIn(0f, 1.04f)).coerceAtLeast(56f)
+    val capsuleCorner = if (target is ForecastMenuTarget.Hour) 24.dp else 32.dp
+    val resolvedCorner = lerp(capsuleCorner, 30.dp, shapeP)
+
+    val drawLeft = lerp(anchorLocal.left, if (hasPositionedOnce) animLeft.value else targetLeftPx, clampedP)
+    val drawTop = lerp(anchorLocal.top, (if (hasPositionedOnce) animTop.value else targetTopPx) + dragOffsetY, clampedP)
+    val drawW = lerp(anchorLocal.width, if (hasPositionedOnce) animWidth.value else desiredW, clampedP).coerceAtLeast(24f)
+    val drawH = lerp(anchorLocal.height, if (hasPositionedOnce) animHeight.value else desiredH, clampedP).coerceAtLeast(24f)
     val swipeFade = (1f - abs(dragOffsetY) / 260f).coerceIn(0.45f, 1f)
 
     // EC3: Light scrim — ONLY intercepts taps while open; clips every capsule hit rect to its
@@ -416,20 +451,32 @@ fun ForecastFloatingMenuOverlay(
         ),
     )
 
-    // Floating Menu Card (wraps content cleanly inside maxAllowedH)
+    // Floating Menu Card:
+    // - Uses wrapContentHeight ONLY when resting open so dynamic AI text expands freely.
+    // - Uses exact interpolated drawW x drawH while opening/closing with clipped, fixed-width
+    //   inner layout so text/chips never re-wrap or stretch the card downward on close!
+    val surfaceSizeModifier = if (!isInitialMeasured) {
+      Modifier
+        .width(desiredWDp)
+        .wrapContentHeight()
+        .heightIn(max = with(density) { maxAllowedH.toDp() })
+    } else {
+      Modifier
+        .width(with(density) { drawW.toDp() })
+        .height(with(density) { drawH.toDp() })
+    }
+
     Surface(
-      shape = RoundedCornerShape(30.dp),
+      shape = RoundedCornerShape(resolvedCorner),
       color = tokens.opaqueCardBg.copy(alpha = 1f),
       contentColor = tokens.onCardPrimary,
-      shadowElevation = 12.dp,
+      shadowElevation = if (isVisibleToUser) lerp(2.dp, 12.dp, shapeP) else 0.dp,
       tonalElevation = 0.dp,
-      border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+      border = if (isVisibleToUser) BorderStroke(1.dp, Color.White.copy(alpha = 0.12f * shapeP)) else null,
       modifier = Modifier
         .offset { IntOffset(drawLeft.roundToInt(), drawTop.roundToInt()) }
-        .width(with(density) { drawW.toDp() })
-        .heightIn(max = with(density) { maxAllowedH.toDp() })
-        .wrapContentHeight()
-        .graphicsLayer { alpha = swipeFade }
+        .then(surfaceSizeModifier)
+        .graphicsLayer { alpha = if (isVisibleToUser) swipeFade else 0f }
         .pointerInput(isOpen) {
           if (!isOpen) return@pointerInput
           detectVerticalDragGestures(
@@ -449,15 +496,28 @@ fun ForecastFloatingMenuOverlay(
         }
         .testTag("forecast_floating_menu_card"),
     ) {
-      Column(
+      Box(
+        contentAlignment = Alignment.TopCenter,
         modifier = Modifier
           .fillMaxWidth()
-          .onSizeChanged { measuredContentHeightPx = it.height.toFloat() }
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 18.dp, vertical = 14.dp)
-          .graphicsLayer { alpha = contentAlpha },
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+          .clipToBounds(),
       ) {
+        Column(
+          modifier = Modifier
+            .requiredWidth(desiredWDp)
+            .onSizeChanged { size ->
+              if (size.height > 0) {
+                val hPx = size.height.toFloat()
+                if (abs(hPx - measuredContentHeightPx) > 1f) {
+                  measuredContentHeightPx = hPx
+                }
+              }
+            }
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .graphicsLayer { alpha = contentAlpha },
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
         // Subtle drag handle
         Box(
           modifier = Modifier
@@ -601,7 +661,7 @@ fun ForecastFloatingMenuOverlay(
                   if (maxWind != null) {
                     MenuMetricChip("Viento ${UnitFormatter.formatWind(maxWind, windUnit)}")
                   } else {
-                    MenuMetricChip("UV máx ${String.format(Locale.US, "%.0f", d.uvIndexMax)}")
+                    MenuMetricChip("UV máx ${UnitFormatter.formatUv(d.uvIndexMax)}")
                   }
                   if (!sunriseShort.isNullOrBlank() && !sunsetShort.isNullOrBlank()) {
                     MenuMetricChip("$sunriseShort – $sunsetShort")
@@ -651,6 +711,7 @@ fun ForecastFloatingMenuOverlay(
       }
     }
   }
+}
 }
 
 @Composable

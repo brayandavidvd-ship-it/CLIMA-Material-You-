@@ -59,6 +59,8 @@ fun ClimaNavHost(
             }
           },
           onRefreshWeather = viewModel::refreshWeather,
+          onRefreshWeatherForPull = viewModel::refreshWeatherForPull,
+          onAutoRefreshIfStale = viewModel::maybeAutoRefreshIfStale,
           onUseCurrentLocation = viewModel::refreshCurrentDeviceLocation,
           onMarkLocationPrompted = viewModel::markLocationPrompted,
           onCityQueryChange = viewModel::onCityQueryChange,
@@ -101,6 +103,7 @@ fun ClimaNavHost(
           onSaveKey = viewModel::saveGeminiKey,
           onClearKey = viewModel::clearGeminiKey,
           onResetKeyTest = viewModel::resetKeyTestResult,
+          onUpdateGeminiModel = viewModel::updateGeminiModel,
           onUpdateTempUnit = viewModel::updateTemperatureUnit,
           onUpdateWindUnit = viewModel::updateWindUnit,
           onUpdateTheme = viewModel::updateThemePreference,

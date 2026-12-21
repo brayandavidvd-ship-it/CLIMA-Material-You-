@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarDuration
@@ -80,6 +82,7 @@ import com.example.R
 import kotlinx.coroutines.launch
 import com.example.debug.DebugForcedCondition
 import com.example.debug.DebugOverrideState
+import com.example.model.GeminiModel
 import com.example.model.KeyTestResult
 import com.example.model.TemperatureUnit
 import com.example.model.ThemePreference
@@ -99,6 +102,7 @@ fun SettingsScreen(
   onSaveKey: (String) -> Unit,
   onClearKey: () -> Unit,
   onResetKeyTest: () -> Unit,
+  onUpdateGeminiModel: (GeminiModel) -> Unit,
   onUpdateTempUnit: (TemperatureUnit) -> Unit,
   onUpdateWindUnit: (WindUnit) -> Unit,
   onUpdateTheme: (ThemePreference) -> Unit,
@@ -332,6 +336,83 @@ fun SettingsScreen(
               color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
               modifier = Modifier.testTag("key_test_status_text"),
             )
+          }
+
+          Spacer(Modifier.height(2.dp))
+          Text(
+            text = "Modelo de IA",
+            style = MaterialTheme.typography.titleMedium,
+            color = tokens.onCardPrimary,
+          )
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            GeminiModel.entries.forEach { model ->
+              val selected = uiState.settings.geminiModel == model
+              Surface(
+                onClick = { onUpdateGeminiModel(model) },
+                shape = RoundedCornerShape(20.dp),
+                color = if (selected) {
+                  MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                } else {
+                  tokens.opaqueCardElevatedBg
+                },
+                border = BorderStroke(
+                  width = if (selected) 1.5.dp else 1.dp,
+                  color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                  } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                  },
+                ),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .sizeIn(minHeight = 48.dp)
+                  .testTag("gemini_model_option_${model.name.lowercase()}"),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  RadioButton(
+                    selected = selected,
+                    onClick = null,
+                  )
+                  Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                  ) {
+                    FlowRow(
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                      Text(
+                        text = model.displayNameEs,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = tokens.onCardPrimary,
+                      )
+                      model.badgeEs?.let { badge ->
+                        Surface(
+                          shape = RoundedCornerShape(12.dp),
+                          color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        ) {
+                          Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                          )
+                        }
+                      }
+                    }
+                    Text(
+                      text = model.descriptionEs,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = tokens.onCardSecondary,
+                    )
+                  }
+                }
+              }
+            }
           }
         }
       }

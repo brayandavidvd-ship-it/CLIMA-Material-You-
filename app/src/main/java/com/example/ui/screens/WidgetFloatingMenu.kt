@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
@@ -46,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -68,6 +70,7 @@ import androidx.compose.ui.util.lerp
 import com.example.data.ai.ContextualAiPrompts
 import com.example.data.ai.ContextualAiStore
 import com.example.data.remote.GeminiAdvisorRepository
+import com.example.model.GeminiModel
 import com.example.model.TemperatureUnit
 import com.example.model.UserProfile
 import com.example.model.WeatherSnapshot
@@ -115,6 +118,7 @@ fun WidgetFloatingMenuOverlay(
   windUnit: WindUnit,
   hasApiKey: Boolean,
   apiKey: String,
+  geminiModel: GeminiModel = GeminiModel.FLASH_LITE,
   animationsEnabled: Boolean,
   isResumed: Boolean,
   ambientPhase: Float = 0f,
@@ -130,7 +134,6 @@ fun WidgetFloatingMenuOverlay(
   val geminiRepo = remember { GeminiAdvisorRepository() }
 
   var overlayWindowPos by remember { mutableStateOf(Offset.Zero) }
-  var measuredMenuHeightPx by remember(type, hasApiKey) { mutableFloatStateOf(0f) }
   var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
   val openProgress = remember { Animatable(if (animationsEnabled) 0f else 1f) }
@@ -138,7 +141,6 @@ fun WidgetFloatingMenuOverlay(
   var isExpandedTarget by remember { mutableStateOf(false) }
   var isExitingFullscreen by remember { mutableStateOf(false) }
   var predictiveBackFrac by remember { mutableFloatStateOf(0f) }
-  var aiState by remember { mutableStateOf<ContextualAiUiState>(ContextualAiUiState.Idle) }
   val palette = remember(type) { widgetPaletteFor(type.name) }
 
   val widgetQueryId = "widget_${type.name}"
@@ -149,18 +151,27 @@ fun WidgetFloatingMenuOverlay(
     ContextualAiPrompts.buildWidgetPrompt(type.name, type.titleEs, weather, profile, tempUnit, windUnit)
   }
 
-  LaunchedEffect(widgetQueryId, dataFingerprint, hasApiKey) {
-    if (!hasApiKey) {
-      aiState = ContextualAiUiState.Idle
-    } else {
-      val cached = store.get(widgetQueryId, dataFingerprint)
-      aiState = if (cached != null) {
-        ContextualAiUiState.Success(text = cached.text, fromCache = true)
-      } else {
+  // Synchronous in-memory hydration so frame 1 is always exact (zero flash after restart or switch)
+  var aiState by remember(widgetQueryId, dataFingerprint, hasApiKey) {
+    mutableStateOf<ContextualAiUiState>(
+      if (!hasApiKey) {
         ContextualAiUiState.Idle
-      }
-    }
+      } else {
+        store.get(widgetQueryId, dataFingerprint)?.let { cached ->
+          ContextualAiUiState.Success(text = cached.text, fromCache = true)
+        } ?: ContextualAiUiState.Idle
+      },
+    )
   }
+
+  // ED1: Measure exact content height hidden (alpha=0) before deciding direction or opening.
+  // Keep measured height across AI state changes so dynamic growth springs smoothly without resetting.
+  var measuredMenuHeightPx by remember(type) { mutableFloatStateOf(0f) }
+  var lockedPlacement by remember(type) { mutableStateOf<Int?>(null) } // 1 = above, -1 = below, 0 = center
+  val animTargetTop = remember(type) { Animatable(0f) }
+  val animTargetH = remember(type) { Animatable(0f) }
+  var hasAnchoredOnce by remember(type) { mutableStateOf(false) }
+  val isInitialMeasured = measuredMenuHeightPx > 0f
 
   val askAi: () -> Unit = {
     if (hasApiKey && apiKey.isNotBlank()) {
@@ -169,7 +180,7 @@ fun WidgetFloatingMenuOverlay(
       val prompt = aiPrompt
       aiState = ContextualAiUiState.Loading
       scope.launch {
-        when (val result = geminiRepo.fetchShortText(apiKey, prompt, maxChars = 640)) {
+        when (val result = geminiRepo.fetchShortText(apiKey, prompt, maxChars = 640, preferredModel = geminiModel)) {
           is GeminiAdvisorRepository.ShortTextResult.Success -> {
             store.put(qId, fp, result.text, result.finishReason)
             if (widgetQueryId == qId && dataFingerprint == fp) {
@@ -262,8 +273,9 @@ fun WidgetFloatingMenuOverlay(
     onRequestClose()
   }
 
-  LaunchedEffect(isOpen, animationsEnabled) {
+  LaunchedEffect(isOpen, isInitialMeasured, animationsEnabled) {
     if (isOpen) {
+      if (!isInitialMeasured && animationsEnabled) return@LaunchedEffect
       dragOffsetY = 0f
       if (!animationsEnabled) {
         openProgress.snapTo(1f)
@@ -313,13 +325,9 @@ fun WidgetFloatingMenuOverlay(
     val safeBottomPx = with(density) { 26.dp.toPx() }
     val maxAllowedMenuH = (fullH - safeTopPx - safeBottomPx).coerceAtLeast(with(density) { 220.dp.toPx() })
     val maxAllowedMenuHDp = with(density) { maxAllowedMenuH.toDp() }
+    val gapPx = with(density) { 10.dp.toPx() }
     val targetMenuW = (fullW - safeMarginPx * 2f).coerceAtMost(with(density) { 384.dp.toPx() })
-    val fallbackEstH = with(density) { (if (hasApiKey) 360.dp else 290.dp).toPx() }.coerceAtMost(maxAllowedMenuH)
-    val effectiveMenuH = if (measuredMenuHeightPx > 0f) {
-      measuredMenuHeightPx.coerceAtMost(maxAllowedMenuH)
-    } else {
-      fallbackEstH
-    }
+    val effectiveMenuH = measuredMenuHeightPx.coerceAtMost(maxAllowedMenuH)
 
     val startRect = if (originRectInWindow != null) {
       Rect(
@@ -339,30 +347,49 @@ fun WidgetFloatingMenuOverlay(
       )
     }
 
-    // Center anchored horizontally, preferring just above or overlapping card cleanly inside safe bounds
+    // Decide placement direction ONCE after real height is measured (never flips later!)
+    if (isInitialMeasured && lockedPlacement == null) {
+      val spaceAbove = startRect.top - safeTopPx
+      val spaceBelow = (fullH - safeBottomPx) - startRect.bottom
+      lockedPlacement = when {
+        spaceAbove >= effectiveMenuH + gapPx -> 1
+        spaceBelow >= effectiveMenuH + gapPx -> -1
+        else -> 0
+      }
+    }
+
     val desiredLeft = (startRect.center.x - targetMenuW / 2f)
       .coerceIn(safeMarginPx, (fullW - targetMenuW - safeMarginPx).coerceAtLeast(safeMarginPx))
-    val spaceAbove = startRect.top - safeTopPx
-    val spaceBelow = (fullH - safeBottomPx) - startRect.bottom
-    val desiredTopRaw = when {
-      spaceAbove >= effectiveMenuH + with(density) { 10.dp.toPx() } ->
-        startRect.top - effectiveMenuH - with(density) { 10.dp.toPx() }
-      spaceBelow >= effectiveMenuH + with(density) { 10.dp.toPx() } ->
-        startRect.bottom + with(density) { 10.dp.toPx() }
+    val desiredTopRaw = when (lockedPlacement ?: 0) {
+      1 -> startRect.top - effectiveMenuH - gapPx
+      -1 -> startRect.bottom + gapPx
       else -> startRect.center.y - effectiveMenuH / 2f
     }
-    val desiredTop = desiredTopRaw
+    val desiredTopGoal = desiredTopRaw
       .coerceIn(safeTopPx, (fullH - safeBottomPx - effectiveMenuH).coerceAtLeast(safeTopPx))
+
+    // Snap while hidden on first measure; spring smoothly on subsequent AI expansion (no jumps!)
+    LaunchedEffect(isInitialMeasured, desiredTopGoal, effectiveMenuH, animationsEnabled) {
+      if (!isInitialMeasured) return@LaunchedEffect
+      if (!hasAnchoredOnce || !animationsEnabled) {
+        animTargetTop.snapTo(desiredTopGoal)
+        animTargetH.snapTo(effectiveMenuH)
+        hasAnchoredOnce = true
+      } else {
+        val spec = ClimaMotion.spatialSpring<Float>(dampingRatio = 0.82f, stiffness = 300f)
+        launch { animTargetTop.animateTo(desiredTopGoal, spec) }
+        launch { animTargetH.animateTo(effectiveMenuH, spec) }
+      }
+    }
+
+    val settledTop = if (hasAnchoredOnce) animTargetTop.value else desiredTopGoal
+    val settledH = if (hasAnchoredOnce) animTargetH.value else effectiveMenuH.coerceAtLeast(48f)
 
     val clampedP = p.coerceIn(0f, 1.06f)
     val menuLeft = lerp(startRect.left, desiredLeft, clampedP)
-    val menuTop = lerp(startRect.top, desiredTop, clampedP) + dragOffsetY
+    val menuTop = lerp(startRect.top, settledTop + dragOffsetY, clampedP)
     val menuWidth = lerp(startRect.width, targetMenuW, clampedP).coerceAtLeast(48f)
-    val menuHeight = if (clampedP >= 0.99f && measuredMenuHeightPx > 0f && ep <= 0.001f) {
-      effectiveMenuH
-    } else {
-      lerp(startRect.height, effectiveMenuH, clampedP).coerceAtLeast(48f)
-    }
+    val menuHeight = lerp(startRect.height, settledH, clampedP).coerceAtLeast(48f)
 
     // Continuous morph: floating menu rect -> full-screen (0, 0, fullW, fullH)
     val animLeft = lerp(menuLeft, 0f, ep)
@@ -375,12 +402,13 @@ fun WidgetFloatingMenuOverlay(
     val baseCorner = lerp(lerp(24.dp, 30.dp, p.coerceIn(0f, 1f)), 0.dp, ep)
     val resolvedCorner = maxOf(baseCorner, backCorner)
     val containerColor = lerpColor(tokens.opaqueCardBg.copy(alpha = 1f), palette.deepBg, ep)
+    val isVisibleToUser = isInitialMeasured || !animationsEnabled
 
     // Dimmed Scrim — only absorbs taps while open so closing doesn't swallow taps
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .background(Color.Black.copy(alpha = scrimAlpha))
+        .background(Color.Black.copy(alpha = if (isVisibleToUser) scrimAlpha else 0f))
         .then(
           if (isOpen && ep < 0.5f) {
             Modifier.pointerInput(Unit) {
@@ -395,7 +423,7 @@ fun WidgetFloatingMenuOverlay(
         ),
     )
 
-    val surfaceSizeModifier = if (clampedP >= 0.99f && ep <= 0.001f) {
+    val surfaceSizeModifier = if (!isInitialMeasured) {
       Modifier
         .width(with(density) { targetMenuW.toDp() })
         .wrapContentHeight()
@@ -410,9 +438,9 @@ fun WidgetFloatingMenuOverlay(
       shape = RoundedCornerShape(resolvedCorner),
       color = containerColor,
       contentColor = tokens.onCardPrimary,
-      shadowElevation = lerp(14.dp, 0.dp, ep),
+      shadowElevation = if (isVisibleToUser) lerp(14.dp, 0.dp, ep) else 0.dp,
       tonalElevation = 0.dp,
-      border = if (ep < 0.9f) {
+      border = if (isVisibleToUser && ep < 0.9f) {
         BorderStroke(1.dp, Color.White.copy(alpha = (0.14f * (1f - ep)).coerceIn(0f, 0.14f)))
       } else {
         null
@@ -421,20 +449,29 @@ fun WidgetFloatingMenuOverlay(
         .offset { IntOffset(animLeft.roundToInt(), animTop.roundToInt()) }
         .then(surfaceSizeModifier)
         .graphicsLayer {
+          alpha = if (isVisibleToUser) 1f else 0f
           scaleX = backScale
           scaleY = backScale
         },
     ) {
-      Box(modifier = Modifier.then(if (ep > 0.001f) Modifier.fillMaxSize() else Modifier.fillMaxWidth())) {
+      Box(
+        contentAlignment = Alignment.TopCenter,
+        modifier = Modifier
+          .then(if (ep > 0.001f) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+          .clipToBounds(),
+      ) {
         // FLOATING MENU LAYER (no swipe-to-expand; ONLY ↗ button expands to full-screen)
         if (ep < 0.5f) {
           val menuScroll = rememberScrollState()
           Column(
             modifier = Modifier
-              .fillMaxWidth()
+              .requiredWidth(with(density) { targetMenuW.toDp() })
               .onSizeChanged { size ->
-                if (clampedP >= 0.95f && ep <= 0.01f && size.height > 0) {
-                  measuredMenuHeightPx = size.height.toFloat()
+                if (ep <= 0.01f && size.height > 0) {
+                  val hPx = size.height.toFloat()
+                  if (abs(hPx - measuredMenuHeightPx) > 1f) {
+                    measuredMenuHeightPx = hPx
+                  }
                 }
               }
               .then(
@@ -634,8 +671,8 @@ private fun WidgetFloatingBodyContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
               ) {
                 Text(h.hourLabel, style = MaterialTheme.typography.labelSmall, color = tokens.onCardSecondary)
-                Text("${h.rainProbability}%", style = MaterialTheme.typography.titleSmall, color = Color(0xFF7AD7F0))
-                Text(String.format(Locale.US, "%.1f mm", h.rainMm), style = MaterialTheme.typography.labelSmall, color = tokens.onCardSecondary)
+                Text(UnitFormatter.formatRainProb(h.rainProbability), style = MaterialTheme.typography.titleSmall, color = Color(0xFF7AD7F0))
+                Text(UnitFormatter.formatRainMm(h.rainMm), style = MaterialTheme.typography.labelSmall, color = tokens.onCardSecondary)
               }
             }
           }
@@ -682,12 +719,12 @@ private fun WidgetFloatingBodyContent(
         ambientPhase = ambientPhase,
       )
       Text(
-        text = "Índice actual: ${String.format(Locale.US, "%.1f", weather.uvIndex)} (${UnitFormatter.formatUvCategoryEs(weather.uvIndex)})",
+        text = "Índice actual: ${UnitFormatter.formatUv(weather.uvIndex)} (${UnitFormatter.formatUvCategoryEs(weather.uvIndex)})",
         style = MaterialTheme.typography.bodyMedium,
         color = tokens.onCardPrimary,
       )
       Text(
-        text = "Pico esperado: ${String.format(Locale.US, "%.1f", maxUv)} alrededor de las ${peakHour?.hourLabel ?: "13:00"}",
+        text = "Pico esperado: ${UnitFormatter.formatUv(maxUv)} alrededor de las ${peakHour?.hourLabel ?: "13:00"}",
         style = MaterialTheme.typography.bodySmall,
         color = tokens.onCardSecondary,
       )
@@ -701,7 +738,7 @@ private fun WidgetFloatingBodyContent(
         ambientPhase = ambientPhase,
       )
       Text(
-        text = "Humedad relativa actual: ${weather.humidityPercent}%",
+        text = "Humedad relativa actual: ${UnitFormatter.formatHumidity(weather.humidityPercent)}",
         style = MaterialTheme.typography.bodyMedium,
         color = tokens.onCardPrimary,
       )
@@ -720,7 +757,7 @@ private fun WidgetFloatingBodyContent(
         ambientPhase = ambientPhase,
       )
       Text(
-        text = "Presión a nivel del mar: ${weather.pressureHpa.toInt()} hPa",
+        text = "Presión a nivel del mar: ${UnitFormatter.formatPressure(weather.pressureHpa)}",
         style = MaterialTheme.typography.bodyMedium,
         color = tokens.onCardPrimary,
       )

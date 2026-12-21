@@ -453,38 +453,6 @@ fun VisibilityMiniVisual(
         cornerRadius = CornerRadius(barW / 2f, barW / 2f),
       )
     }
-
-    // Drifting fog band over the visual (barely visible at high km, denser when hazy)
-    clipRect(0f, 0f, w, h) {
-      val fogCenter1 = ((drift * w * 1.4f) - w * 0.2f)
-      val fogRadius1 = w * 0.42f
-      drawCircle(
-        brush = Brush.radialGradient(
-          colors = listOf(
-            Color(0xFFDCEFE0).copy(alpha = fogDensity * 0.65f),
-            Color.Transparent,
-          ),
-          center = Offset(fogCenter1, h * 0.55f),
-          radius = fogRadius1,
-        ),
-        radius = fogRadius1,
-        center = Offset(fogCenter1, h * 0.55f),
-      )
-      val fogCenter2 = w - (((drift + 0.45f) % 1f) * w * 1.3f - w * 0.15f)
-      val fogRadius2 = w * 0.34f
-      drawCircle(
-        brush = Brush.radialGradient(
-          colors = listOf(
-            Color(0xFFE6F4E8).copy(alpha = fogDensity * 0.48f),
-            Color.Transparent,
-          ),
-          center = Offset(fogCenter2, h * 0.32f),
-          radius = fogRadius2,
-        ),
-        radius = fogRadius2,
-        center = Offset(fogCenter2, h * 0.32f),
-      )
-    }
   }
 }
 

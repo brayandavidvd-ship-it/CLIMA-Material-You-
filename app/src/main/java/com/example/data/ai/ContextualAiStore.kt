@@ -24,29 +24,53 @@ data class CachedContextualEntry(
 )
 
 /**
- * Independent persistent cache store for on-demand contextual AI responses (widgets, hourly
- * capsules, daily capsules).
+ * Persistent cache for on-demand contextual AI responses (widgets, hourly capsules, daily capsules).
  *
- * Key format: "$queryId|$dataFingerprint" (where dataFingerprint captures exact displayed values
- * and update timestamp so stale readings can never be served after data changes).
+ * Persistence: SharedPreferences("clima_contextual_ai_cache", MODE_PRIVATE), JSON array/map under
+ * key "entries_json_v3", loaded synchronously into memory on init so frame 1 always resolves the
+ * cached answer before any menu draws (ED2).
  *
- * Stored in SharedPreferences file "clima_contextual_ai_cache" so future full-screen widget views
- * can read and share the exact same cached responses with zero schema migrations.
+ * Key format: "$CACHE_VERSION_PREFIX|$queryId|$dataFingerprint" (NO timestamps in fingerprint).
  */
 class ContextualAiStore private constructor(context: Context) {
+  private val lock = Any()
   private val prefs: SharedPreferences =
     context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
   private val json = Json { ignoreUnknownKeys = true }
-  private val lock = Any()
-  private var memoryCache: LinkedHashMap<String, CachedContextualEntry>? = null
+  private val memoryCache: LinkedHashMap<String, CachedContextualEntry> = LinkedHashMap()
+
+  init {
+    loadFromDiskLocked()
+  }
+
+  private fun loadFromDiskLocked() {
+    synchronized(lock) {
+      memoryCache.clear()
+      val raw = prefs.getString(KEY_ENTRIES_V3, null) ?: return
+      val decoded = runCatching {
+        json.decodeFromString<List<CachedContextualEntry>>(raw)
+      }.getOrNull() ?: return
+      decoded.forEach { entry ->
+        if (entry.queryId.isNotBlank() && entry.dataFingerprint.isNotBlank() && entry.text.isNotBlank()) {
+          memoryCache[buildKey(entry.queryId, entry.dataFingerprint)] = entry
+        }
+      }
+    }
+  }
+
+  private fun persistToDiskLocked() {
+    val encoded = runCatching {
+      json.encodeToString(memoryCache.values.toList())
+    }.getOrNull() ?: return
+    prefs.edit().putString(KEY_ENTRIES_V3, encoded).apply()
+  }
 
   fun buildKey(queryId: String, dataFingerprint: String): String = "$CACHE_VERSION_PREFIX|$queryId|$dataFingerprint"
 
   fun get(queryId: String, dataFingerprint: String): CachedContextualEntry? {
     val key = buildKey(queryId, dataFingerprint)
     synchronized(lock) {
-      val map = ensureLoadedLocked()
-      return map[key]
+      return memoryCache[key]
     }
   }
 
@@ -64,48 +88,27 @@ class ContextualAiStore private constructor(context: Context) {
       fetchedAtMillis = System.currentTimeMillis(),
     )
     synchronized(lock) {
-      val map = ensureLoadedLocked()
-      map.remove(key)
-      map[key] = entry
-      while (map.size > MAX_ENTRIES) {
-        val oldestKey = map.entries.firstOrNull()?.key ?: break
-        map.remove(oldestKey)
+      memoryCache.remove(key)
+      memoryCache[key] = entry
+      while (memoryCache.size > MAX_ENTRIES) {
+        val oldestKey = memoryCache.entries.firstOrNull()?.key ?: break
+        memoryCache.remove(oldestKey)
       }
-      persistLocked(map)
+      persistToDiskLocked()
     }
   }
 
   fun clear() {
     synchronized(lock) {
-      memoryCache = LinkedHashMap()
-      prefs.edit().remove(KEY_ENTRIES_JSON).apply()
+      memoryCache.clear()
+      prefs.edit().remove(KEY_ENTRIES_V3).apply()
     }
-  }
-
-  private fun ensureLoadedLocked(): LinkedHashMap<String, CachedContextualEntry> {
-    memoryCache?.let { return it }
-    val raw = prefs.getString(KEY_ENTRIES_JSON, null)
-    val loaded = LinkedHashMap<String, CachedContextualEntry>()
-    if (!raw.isNullOrBlank()) {
-      runCatching {
-        json.decodeFromString<Map<String, CachedContextualEntry>>(raw)
-      }.getOrNull()?.let { decoded ->
-        loaded.putAll(decoded.entries.sortedBy { it.value.fetchedAtMillis }.associate { it.key to it.value })
-      }
-    }
-    memoryCache = loaded
-    return loaded
-  }
-
-  private fun persistLocked(map: Map<String, CachedContextualEntry>) {
-    val encoded = runCatching { json.encodeToString(map) }.getOrNull() ?: return
-    prefs.edit().putString(KEY_ENTRIES_JSON, encoded).apply()
   }
 
   companion object {
     const val PREFS_NAME = "clima_contextual_ai_cache"
-    private const val CACHE_VERSION_PREFIX = "v2"
-    private const val KEY_ENTRIES_JSON = "entries_json_v2"
+    const val KEY_ENTRIES_V3 = "entries_json_v3"
+    private const val CACHE_VERSION_PREFIX = "v3"
     private const val MAX_ENTRIES = 64
 
     @Volatile
@@ -120,8 +123,9 @@ class ContextualAiStore private constructor(context: Context) {
 }
 
 /**
- * Exact-value fingerprint and prompt builders so Gemini always sees the exact numbers displayed in
- * the UI and invalidates cache whenever any displayed reading or update timestamp changes.
+ * Value-only fingerprint and prompt builders using unified UnitFormatter helpers (ED2 + ED3).
+ * No update timestamps are included in fingerprints so cached replies survive app restarts
+ * and refreshes whenever displayed values remain identical.
  */
 object ContextualAiPrompts {
   private fun profileLine(profile: UserProfile): String {
@@ -140,19 +144,18 @@ object ContextualAiPrompts {
     windUnit: WindUnit,
   ): String {
     val specific = when (widgetId) {
-      "RAIN" -> "${weather.rainProbCurrent}%|${String.format(Locale.US, "%.1f", weather.rainMmCurrent)}mm"
+      "RAIN" -> "${UnitFormatter.formatRainProb(weather.rainProbCurrent)}|${UnitFormatter.formatRainMm(weather.rainMmCurrent)}"
       "WIND" -> "${UnitFormatter.formatWind(weather.windSpeedKmh, windUnit)}|${UnitFormatter.formatWind(weather.windGustsKmh, windUnit)}|${UnitFormatter.formatWindDirectionEs(weather.windDirectionDeg)}"
-      "UV" -> "${String.format(Locale.US, "%.1f", weather.uvIndex)}|${String.format(Locale.US, "%.1f", weather.daily10.firstOrNull()?.uvIndexMax ?: weather.uvIndex)}"
-      "HUMIDITY" -> "${weather.humidityPercent}%"
-      "PRESSURE" -> "${weather.pressureHpa.toInt()}hPa"
+      "UV" -> "${UnitFormatter.formatUv(weather.uvIndex)}|${UnitFormatter.formatUv(weather.daily10.firstOrNull()?.uvIndexMax ?: weather.uvIndex)}"
+      "HUMIDITY" -> UnitFormatter.formatHumidity(weather.humidityPercent)
+      "PRESSURE" -> UnitFormatter.formatPressure(weather.pressureHpa)
       "VISIBILITY" -> UnitFormatter.formatVisibility(weather.visibilityKm, windUnit)
       "APPARENT_TEMP" -> "${UnitFormatter.formatTemp(weather.apparentTempC, tempUnit)}|${UnitFormatter.formatTemp(weather.apparentTempC + profile.personalThermalOffsetC, tempUnit)}|${UnitFormatter.formatTemp(weather.currentTempC, tempUnit)}"
-      "SUN" -> "${weather.sunriseLabel}|${weather.sunsetLabel}|${weather.currentMinutes / 60}"
-      else -> "${weather.currentTempC}|${weather.conditionLabelEs}"
+      "SUN" -> "${weather.sunriseLabel}|${weather.sunsetLabel}|${if (weather.currentMinutes in weather.sunriseMinutes..weather.sunsetMinutes) "DAY" else "NIGHT"}"
+      else -> "${UnitFormatter.formatTemp(weather.currentTempC, tempUnit)}|${weather.conditionLabelEs}"
     }
     return listOf(
       weather.cityName,
-      weather.fetchedAtMillis.toString(),
       tempUnit.name,
       windUnit.name,
       profile.personalThermalOffsetC.toString(),
@@ -171,18 +174,18 @@ object ContextualAiPrompts {
     val dataLines = when (widgetId) {
       "RAIN" -> {
         val next = weather.hourly24.take(6).joinToString(", ") {
-          "${it.hourLabel}: ${it.rainProbability}% (${String.format(Locale.US, "%.1f", it.rainMm)} mm)"
+          "${it.hourLabel}: ${UnitFormatter.formatRainProb(it.rainProbability)} (${UnitFormatter.formatRainMm(it.rainMm)})"
         }
-        "Probabilidad actual: ${weather.rainProbCurrent}%. Lluvia actual: ${String.format(Locale.US, "%.1f", weather.rainMmCurrent)} mm. Próximas horas: $next."
+        "Probabilidad actual: ${UnitFormatter.formatRainProb(weather.rainProbCurrent)}. Lluvia actual: ${UnitFormatter.formatRainMm(weather.rainMmCurrent)}. Próximas horas: $next."
       }
       "WIND" -> "Viento actual: ${UnitFormatter.formatWind(weather.windSpeedKmh, windUnit)}. Ráfagas: ${UnitFormatter.formatWind(weather.windGustsKmh, windUnit)}. Dirección: ${UnitFormatter.formatWindDirectionEs(weather.windDirectionDeg)}."
       "UV" -> {
         val maxUv = weather.daily10.firstOrNull()?.uvIndexMax ?: weather.uvIndex
         val peakHour = weather.hourly24.maxByOrNull { it.uvIndex }?.hourLabel ?: "N/D"
-        "Índice UV actual: ${String.format(Locale.US, "%.1f", weather.uvIndex)} (${UnitFormatter.formatUvCategoryEs(weather.uvIndex)}). Máximo hoy: ${String.format(Locale.US, "%.1f", maxUv)} alrededor de las $peakHour."
+        "Índice UV actual: ${UnitFormatter.formatUv(weather.uvIndex)} (${UnitFormatter.formatUvCategoryEs(weather.uvIndex)}). Máximo hoy: ${UnitFormatter.formatUv(maxUv)} alrededor de las $peakHour."
       }
-      "HUMIDITY" -> "Humedad relativa actual: ${weather.humidityPercent}%. Temperatura actual: ${UnitFormatter.formatTempWithUnit(weather.currentTempC, tempUnit)}."
-      "PRESSURE" -> "Presión atmosférica actual: ${weather.pressureHpa.toInt()} hPa."
+      "HUMIDITY" -> "Humedad relativa actual: ${UnitFormatter.formatHumidity(weather.humidityPercent)}. Temperatura actual: ${UnitFormatter.formatTempWithUnit(weather.currentTempC, tempUnit)}."
+      "PRESSURE" -> "Presión atmosférica actual: ${UnitFormatter.formatPressure(weather.pressureHpa)}."
       "VISIBILITY" -> "Visibilidad actual: ${UnitFormatter.formatVisibility(weather.visibilityKm, windUnit)}. Condición: ${weather.conditionLabelEs}."
       "APPARENT_TEMP" -> {
         val personalC = weather.apparentTempC + profile.personalThermalOffsetC
@@ -211,13 +214,12 @@ object ContextualAiPrompts {
   ): String {
     return listOf(
       weather.cityName,
-      weather.fetchedAtMillis.toString(),
       item.isoTime,
       UnitFormatter.formatTemp(item.tempC, tempUnit),
       UnitFormatter.formatTemp(item.apparentTempC, tempUnit),
       item.weatherCode.toString(),
-      item.rainProbability.toString(),
-      String.format(Locale.US, "%.1f", item.rainMm),
+      UnitFormatter.formatRainProb(item.rainProbability),
+      UnitFormatter.formatRainMm(item.rainMm),
       UnitFormatter.formatWind(item.windSpeedKmh, windUnit),
       tempUnit.name,
       windUnit.name,
@@ -242,7 +244,7 @@ object ContextualAiPrompts {
       - Condición: $label
       - Temperatura: ${UnitFormatter.formatTempWithUnit(item.tempC, tempUnit)}
       - Sensación térmica: ${UnitFormatter.formatTempWithUnit(item.apparentTempC, tempUnit)}
-      - Probabilidad de lluvia: ${item.rainProbability}% (${String.format(Locale.US, "%.1f", item.rainMm)} mm)
+      - Probabilidad de lluvia: ${UnitFormatter.formatRainProb(item.rainProbability)} (${UnitFormatter.formatRainMm(item.rainMm)})
       - Viento: ${UnitFormatter.formatWind(item.windSpeedKmh, windUnit)} (ráfagas ${UnitFormatter.formatWind(item.windGustsKmh, windUnit)})
       ${profileLine(profile)}
     """.trimIndent()
@@ -258,12 +260,12 @@ object ContextualAiPrompts {
   ): String {
     return listOf(
       weather.cityName,
-      weather.fetchedAtMillis.toString(),
       day.isoDate,
       UnitFormatter.formatTemp(day.tempMaxC, tempUnit),
       UnitFormatter.formatTemp(day.tempMinC, tempUnit),
       day.weatherCode.toString(),
-      day.rainProbabilityMax.toString(),
+      UnitFormatter.formatRainProb(day.rainProbabilityMax),
+      UnitFormatter.formatUv(day.uvIndexMax),
       maxWindKmh?.let { UnitFormatter.formatWind(it, windUnit) } ?: "NA",
       tempUnit.name,
       windUnit.name,

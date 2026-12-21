@@ -240,16 +240,11 @@ fun WeatherWidgetCard(
   val effectiveAmbientPhase = if (isAmbientActive) ambientPhase else 0f
 
   val primaryValue = when (type) {
-    WeatherWidgetType.RAIN -> "${(weather.rainProbCurrent * countFrac).roundToInt()}%"
+    WeatherWidgetType.RAIN -> UnitFormatter.formatRainProb((weather.rainProbCurrent * countFrac).roundToInt())
     WeatherWidgetType.WIND -> UnitFormatter.formatWind(weather.windSpeedKmh * countFrac, windUnit)
-    WeatherWidgetType.UV -> String.format(
-      Locale.US,
-      "%.0f · %s",
-      weather.uvIndex * countFrac,
-      UnitFormatter.formatUvCategoryEs(weather.uvIndex),
-    )
-    WeatherWidgetType.HUMIDITY -> "${(weather.humidityPercent * countFrac).roundToInt()}%"
-    WeatherWidgetType.PRESSURE -> "${(980.0 + (weather.pressureHpa - 980.0) * countFrac).roundToInt()} hPa"
+    WeatherWidgetType.UV -> "${UnitFormatter.formatUv(weather.uvIndex * countFrac)} · ${UnitFormatter.formatUvCategoryEs(weather.uvIndex)}"
+    WeatherWidgetType.HUMIDITY -> UnitFormatter.formatHumidity((weather.humidityPercent * countFrac).roundToInt())
+    WeatherWidgetType.PRESSURE -> UnitFormatter.formatPressure(980.0 + (weather.pressureHpa - 980.0) * countFrac)
     WeatherWidgetType.VISIBILITY -> UnitFormatter.formatVisibility(weather.visibilityKm * countFrac, windUnit)
     WeatherWidgetType.APPARENT_TEMP -> UnitFormatter.formatTemp(
       (weather.apparentTempC + profile.personalThermalOffsetC) * countFrac,
@@ -259,9 +254,9 @@ fun WeatherWidgetCard(
   }
 
   val secondarySubtitle = when (type) {
-    WeatherWidgetType.RAIN -> String.format(Locale.US, "%.1f mm actuales", weather.rainMmCurrent)
+    WeatherWidgetType.RAIN -> "${UnitFormatter.formatRainMm(weather.rainMmCurrent)} actuales"
     WeatherWidgetType.WIND -> "Ráfagas ${UnitFormatter.formatWind(weather.windGustsKmh, windUnit)} · ${UnitFormatter.formatWindDirectionEs(weather.windDirectionDeg)}"
-    WeatherWidgetType.UV -> "Máximo hoy ${String.format(Locale.US, "%.0f", weather.daily10.firstOrNull()?.uvIndexMax ?: weather.uvIndex)}"
+    WeatherWidgetType.UV -> "Máximo hoy ${UnitFormatter.formatUv(weather.daily10.firstOrNull()?.uvIndexMax ?: weather.uvIndex)}"
     WeatherWidgetType.HUMIDITY -> if (weather.humidityPercent >= 70) "Ambiente húmedo" else if (weather.humidityPercent <= 35) "Ambiente seco" else "Confortable"
     WeatherWidgetType.PRESSURE -> if (weather.pressureHpa >= 1016.0) "Estable / alta" else "Moderada"
     WeatherWidgetType.VISIBILITY -> if (weather.visibilityKm >= 10.0) "Cielo claro" else "Visibilidad reducida"
@@ -303,9 +298,17 @@ fun WeatherWidgetCard(
     ) {
       Text(
         text = type.titleEs,
-        style = MaterialTheme.typography.labelLarge,
+        style = if (type == WeatherWidgetType.SUN) {
+          MaterialTheme.typography.labelLarge.copy(
+            fontSize = 11.5.sp,
+            lineHeight = 14.sp,
+            letterSpacing = (-0.2).sp,
+          )
+        } else {
+          MaterialTheme.typography.labelLarge
+        },
         color = tokens.onCardSecondary,
-        maxLines = 1,
+        maxLines = if (type == WeatherWidgetType.SUN) 2 else 1,
         overflow = TextOverflow.Ellipsis,
       )
 
@@ -881,11 +884,11 @@ fun WidgetDetailContainerOverlay(
                     ambientPhase = ambientPhase,
                   )
                   Text(
-                    text = "Índice actual: ${String.format(Locale.US, "%.1f", weather.uvIndex)} (${UnitFormatter.formatUvCategoryEs(weather.uvIndex)})",
+                    text = "Índice actual: ${UnitFormatter.formatUv(weather.uvIndex)} (${UnitFormatter.formatUvCategoryEs(weather.uvIndex)})",
                     style = MaterialTheme.typography.bodyLarge,
                   )
                   Text(
-                    text = "Pico esperado: ${String.format(Locale.US, "%.1f", maxUv)} alrededor de las ${peakHour?.hourLabel ?: "13:00"}",
+                    text = "Pico esperado: ${UnitFormatter.formatUv(maxUv)} alrededor de las ${peakHour?.hourLabel ?: "13:00"}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.onCardSecondary,
                   )
@@ -898,7 +901,7 @@ fun WidgetDetailContainerOverlay(
                     isResumed = isResumed,
                     ambientPhase = ambientPhase,
                   )
-                  Text("Humedad relativa actual: ${weather.humidityPercent}%", style = MaterialTheme.typography.bodyLarge)
+                  Text("Humedad relativa actual: ${UnitFormatter.formatHumidity(weather.humidityPercent)}", style = MaterialTheme.typography.bodyLarge)
                   Text(
                     text = "Una humedad alta reduce la evaporación del sudor y hace sentir el calor o el frío húmedo con más intensidad.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -913,7 +916,7 @@ fun WidgetDetailContainerOverlay(
                     isResumed = isResumed,
                     ambientPhase = ambientPhase,
                   )
-                  Text("Presión a nivel del mar: ${weather.pressureHpa.toInt()} hPa", style = MaterialTheme.typography.bodyLarge)
+                  Text("Presión a nivel del mar: ${UnitFormatter.formatPressure(weather.pressureHpa)}", style = MaterialTheme.typography.bodyLarge)
                   Text(
                     text = "Valores sobre 1016 hPa suelen acompañar estabilidad atmosférica; descensos rápidos anticipan frentes o lluvia.",
                     style = MaterialTheme.typography.bodyMedium,

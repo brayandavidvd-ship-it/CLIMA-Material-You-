@@ -76,8 +76,36 @@ data class UserProfile(
     get() = clothingAt15C != null && commuteMode != null
 }
 
+enum class GeminiModel(
+  val modelId: String,
+  val displayNameEs: String,
+  val badgeEs: String? = null,
+  val descriptionEs: String,
+) {
+  FLASH_LITE(
+    modelId = com.example.data.remote.GeminiAdvisorRepository.GEMINI_FLASH_LITE_MODEL,
+    displayNameEs = "Gemini 3.5 Flash-Lite",
+    badgeEs = "Recomendado",
+    descriptionEs = "Más rápido y con mayor límite de uso, ideal para consejos breves del clima.",
+  ),
+  FLASH(
+    modelId = com.example.data.remote.GeminiAdvisorRepository.GEMINI_FLASH_MODEL,
+    displayNameEs = "Gemini 3 Flash",
+    badgeEs = null,
+    descriptionEs = "Útil si buscas respuestas un poco más detalladas.",
+  ),
+  ;
+
+  val fallback: GeminiModel
+    get() = when (this) {
+      FLASH_LITE -> FLASH
+      FLASH -> FLASH_LITE
+    }
+}
+
 data class AppSettings(
   val geminiApiKey: String = "",
+  val geminiModel: GeminiModel = GeminiModel.FLASH_LITE,
   val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
   val windUnit: WindUnit = WindUnit.KMH,
   val themePreference: ThemePreference = ThemePreference.SYSTEM,

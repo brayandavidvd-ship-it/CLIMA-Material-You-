@@ -45,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,6 +56,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -314,10 +317,34 @@ fun HeroWeatherSection(
   animationsEnabled: Boolean,
   isResumed: Boolean = true,
   isVisible: Boolean = true,
+  refreshSuccessSeq: Int = 0,
   collapseProgressProvider: () -> Float,
   modifier: Modifier = Modifier,
 ) {
   val tokens = LocalClimaTokens.current
+  // D3: Recompute relative "actualizado" text every minute ONLY while visible & resumed.
+  var nowMillis by remember(weather.fetchedAtMillis) { mutableLongStateOf(System.currentTimeMillis()) }
+  LaunchedEffect(weather.fetchedAtMillis, isVisible, isResumed) {
+    nowMillis = System.currentTimeMillis()
+    if (!isVisible || !isResumed) return@LaunchedEffect
+    while (true) {
+      delay(60_000L)
+      nowMillis = System.currentTimeMillis()
+    }
+  }
+  val updatedText = remember(weather.fetchedAtMillis, nowMillis) {
+    UnitFormatter.formatRelativeUpdatedEs(weather.fetchedAtMillis, nowMillis)
+  }
+  val clockRotation = remember { Animatable(0f) }
+  LaunchedEffect(refreshSuccessSeq, animationsEnabled) {
+    if (refreshSuccessSeq > 0 && animationsEnabled) {
+      clockRotation.snapTo(0f)
+      clockRotation.animateTo(
+        targetValue = 360f,
+        animationSpec = ClimaMotion.spatialSpring(dampingRatio = 0.68f, stiffness = 240f),
+      )
+    }
+  }
   val shouldFloatModel = animationsEnabled && isResumed && isVisible
   val modelFloatDp = if (shouldFloatModel) {
     val inf = rememberInfiniteTransition(label = "heroModelFloat")
@@ -384,16 +411,25 @@ fun HeroWeatherSection(
             isVisible = isVisible,
             modifier = Modifier.size(230.dp),
           )
-          Text(
-            text = UnitFormatter.formatTemp(weather.currentTempC, tempUnit),
-            fontFamily = OutfitFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 118.sp,
-            lineHeight = 118.sp,
-            letterSpacing = (-4).sp,
-            color = Color.White,
-            modifier = Modifier.testTag("hero_temperature"),
-          )
+          AnimatedContent(
+            targetState = UnitFormatter.formatTemp(weather.currentTempC, tempUnit),
+            transitionSpec = {
+              if (animationsEnabled) fadeIn(tween(240)) togetherWith fadeOut(tween(180))
+              else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            },
+            label = "heroTempCrossfade",
+          ) { tempText ->
+            Text(
+              text = tempText,
+              fontFamily = OutfitFontFamily,
+              fontWeight = FontWeight.SemiBold,
+              fontSize = 118.sp,
+              lineHeight = 118.sp,
+              letterSpacing = (-4).sp,
+              color = Color.White,
+              modifier = Modifier.testTag("hero_temperature"),
+            )
+          }
         }
 
         // Flat geometric animated weather model overlapping top-right edge without clipping
@@ -428,39 +464,104 @@ fun HeroWeatherSection(
 
     Spacer(Modifier.height(6.dp))
     // C3: Condition label centered cleanly with no duplicate icon next to it
-    Text(
-      text = weather.conditionLabelEs,
-      style = MaterialTheme.typography.headlineSmall,
-      color = Color.White,
-      modifier = Modifier.testTag("hero_condition_label"),
-    )
+    AnimatedContent(
+      targetState = weather.conditionLabelEs,
+      transitionSpec = {
+        if (animationsEnabled) fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+        else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+      },
+      label = "heroCondCrossfade",
+    ) { label ->
+      Text(
+        text = label,
+        style = MaterialTheme.typography.headlineSmall,
+        color = Color.White,
+        modifier = Modifier.testTag("hero_condition_label"),
+      )
+    }
 
     Spacer(Modifier.height(12.dp))
-    Row(
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = tokens.opaqueCardBg,
-      ) {
-        Text(
-          text = "Máx ${UnitFormatter.formatTemp(weather.todayMaxC, tempUnit)}",
-          style = MaterialTheme.typography.labelLarge,
-          color = tokens.onCardPrimary,
-          modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-        )
+    // D3: Máx/Mín chips + discrete "actualizado" badge aligned to right edge
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+      val fitsInline = maxWidth >= 380.dp
+      val chipsRow: @Composable () -> Unit = {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = tokens.opaqueCardBg,
+          ) {
+            Text(
+              text = "Máx ${UnitFormatter.formatTemp(weather.todayMaxC, tempUnit)}",
+              style = MaterialTheme.typography.labelLarge,
+              color = tokens.onCardPrimary,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+          }
+          Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = tokens.opaqueCardBg,
+          ) {
+            Text(
+              text = "Mín ${UnitFormatter.formatTemp(weather.todayMinC, tempUnit)}",
+              style = MaterialTheme.typography.labelLarge,
+              color = tokens.onCardSecondary,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+          }
+        }
       }
-      Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = tokens.opaqueCardBg,
-      ) {
-        Text(
-          text = "Mín ${UnitFormatter.formatTemp(weather.todayMinC, tempUnit)}",
-          style = MaterialTheme.typography.labelLarge,
-          color = tokens.onCardSecondary,
-          modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-        )
+
+      val updatedBadge: @Composable () -> Unit = {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+          modifier = Modifier.testTag("hero_updated_badge"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Schedule,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.72f),
+            modifier = Modifier
+              .size(13.dp)
+              .graphicsLayer { rotationZ = clockRotation.value },
+          )
+          AnimatedContent(
+            targetState = updatedText,
+            transitionSpec = {
+              if (animationsEnabled) fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+              else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            },
+            label = "updatedTextCrossfade",
+          ) { text ->
+            Text(
+              text = text,
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+              color = Color.White.copy(alpha = 0.72f),
+              maxLines = 1,
+            )
+          }
+        }
+      }
+
+      if (fitsInline) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+          Box(modifier = Modifier.align(Alignment.Center)) { chipsRow() }
+          Box(modifier = Modifier.align(Alignment.CenterEnd)) { updatedBadge() }
+        }
+      } else {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          chipsRow()
+          Box(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.align(Alignment.CenterEnd)) { updatedBadge() }
+          }
+        }
       }
     }
   }

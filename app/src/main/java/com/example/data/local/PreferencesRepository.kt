@@ -14,6 +14,7 @@ import com.example.model.AiWeatherAdvice
 import com.example.model.AppSettings
 import com.example.model.ClothingAt15C
 import com.example.model.CommuteMode
+import com.example.model.GeminiModel
 import com.example.model.TemperatureUnit
 import com.example.model.ThemePreference
 import com.example.model.UserProfile
@@ -61,6 +62,7 @@ class PreferencesRepository(private val context: Context) {
     val LOCATION_PROMPTED = booleanPreferencesKey("location_prompted")
 
     val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+    val GEMINI_MODEL = stringPreferencesKey("gemini_model")
     val TEMP_UNIT = stringPreferencesKey("temp_unit")
     val WIND_UNIT = stringPreferencesKey("wind_unit")
     val THEME_PREF = stringPreferencesKey("theme_pref")
@@ -104,6 +106,9 @@ class PreferencesRepository(private val context: Context) {
   val settingsFlow: Flow<AppSettings> = context.climaDataStore.data.map { prefs ->
     AppSettings(
       geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
+      geminiModel = prefs[Keys.GEMINI_MODEL]?.let {
+        runCatching { GeminiModel.valueOf(it) }.getOrNull()
+      } ?: GeminiModel.FLASH_LITE,
       temperatureUnit = prefs[Keys.TEMP_UNIT]?.let {
         runCatching { TemperatureUnit.valueOf(it) }.getOrNull()
       } ?: TemperatureUnit.CELSIUS,
@@ -225,6 +230,10 @@ class PreferencesRepository(private val context: Context) {
       prefs.remove(Keys.CACHED_AI_RAIN)
       prefs.remove(Keys.CACHED_AI_SIG)
     }
+  }
+
+  suspend fun updateGeminiModel(model: GeminiModel) {
+    context.climaDataStore.edit { it[Keys.GEMINI_MODEL] = model.name }
   }
 
   suspend fun updateTemperatureUnit(unit: TemperatureUnit) {

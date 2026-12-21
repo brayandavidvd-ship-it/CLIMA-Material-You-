@@ -46,6 +46,12 @@ object UnitFormatter {
     }
   }
 
+  fun formatUv(uv: Double): String {
+    val roundedTenths = (uv * 10.0).roundToInt() / 10.0
+    val safe = if (roundedTenths == 0.0) 0.0 else roundedTenths
+    return String.format(Locale.US, "%.1f", safe)
+  }
+
   fun formatUvCategoryEs(uv: Double): String =
     when {
       uv < 3.0 -> "Bajo"
@@ -54,6 +60,20 @@ object UnitFormatter {
       uv < 11.0 -> "Muy alto"
       else -> "Extremo"
     }
+
+  fun formatPressure(pressureHpa: Double): String = "${pressureHpa.roundToInt()} hPa"
+
+  fun formatPressureValue(pressureHpa: Double): Int = pressureHpa.roundToInt()
+
+  fun formatRainMm(rainMm: Double): String {
+    val roundedTenths = (rainMm * 10.0).roundToInt() / 10.0
+    val safe = if (roundedTenths == 0.0) 0.0 else roundedTenths
+    return String.format(Locale.US, "%.1f mm", safe)
+  }
+
+  fun formatRainProb(probPercent: Int): String = "$probPercent%"
+
+  fun formatHumidity(humidityPercent: Int): String = "$humidityPercent%"
 
   fun formatVisibility(visibilityKm: Double, windUnit: WindUnit): String {
     return if (windUnit == WindUnit.MPH) {
@@ -67,5 +87,16 @@ object UnitFormatter {
 
   fun formatHourClock(hour: Int, minute: Int): String {
     return String.format(Locale.US, "%02d:%02d", hour, minute)
+  }
+
+  fun formatRelativeUpdatedEs(fetchedAtMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+    val diffMs = (nowMillis - fetchedAtMillis).coerceAtLeast(0L)
+    val min = diffMs / 60_000L
+    return when {
+      min < 1L -> "Ahora mismo"
+      min < 60L -> "Hace $min min"
+      min < 1_440L -> "Hace ${min / 60L} h"
+      else -> "Hace ${min / 1_440L} d"
+    }
   }
 }

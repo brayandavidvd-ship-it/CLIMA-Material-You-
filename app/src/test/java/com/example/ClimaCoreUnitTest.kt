@@ -127,4 +127,86 @@ class ClimaCoreUnitTest {
     assertTrue(repo.shouldRefreshAdvice(freshCache, snapshot.copy(currentTempC = 21.5), sig, nowMillis = 2_000_000L))
     assertTrue(repo.shouldRefreshAdvice(freshCache, snapshot.copy(rainProbCurrent = 45), sig, nowMillis = 2_000_000L))
   }
+
+  @Test
+  fun ed3UnifiedUvAndPressureRoundProperly() {
+    assertEquals("0.0", UnitFormatter.formatUv(-0.01))
+    assertEquals("0.1", UnitFormatter.formatUv(0.1))
+    assertEquals("4.9", UnitFormatter.formatUv(4.85))
+    assertEquals("7.0", UnitFormatter.formatUv(7.0))
+    assertEquals("1016 hPa", UnitFormatter.formatPressure(1015.6))
+    assertEquals(1016, UnitFormatter.formatPressureValue(1015.6))
+    assertEquals("1015 hPa", UnitFormatter.formatPressure(1015.4))
+    assertEquals("0.0 mm", UnitFormatter.formatRainMm(-0.02))
+    assertEquals("2.4 mm", UnitFormatter.formatRainMm(2.36))
+  }
+
+  @Test
+  fun d3RelativeUpdatedLabelFormatsExpectedBuckets() {
+    val now = 10_000_000L
+    assertEquals("Ahora mismo", UnitFormatter.formatRelativeUpdatedEs(now - 30_000L, now))
+    assertEquals("Hace 5 min", UnitFormatter.formatRelativeUpdatedEs(now - 5 * 60_000L, now))
+    assertEquals("Hace 2 h", UnitFormatter.formatRelativeUpdatedEs(now - 2 * 60 * 60_000L, now))
+    assertEquals("Hace 3 d", UnitFormatter.formatRelativeUpdatedEs(now - 3 * 24 * 60 * 60_000L, now))
+  }
+
+  @Test
+  fun d2AutoRefreshThresholdIsStrictlyOver15Minutes() {
+    val base = 1_000_000L
+    assertFalse(com.example.ui.ClimaViewModel.shouldAutoRefresh(0L, base + 20 * 60_000L))
+    assertFalse(com.example.ui.ClimaViewModel.shouldAutoRefresh(base, base + 14 * 60_000L + 59_000L))
+    assertFalse(com.example.ui.ClimaViewModel.shouldAutoRefresh(base, base + 15 * 60_000L))
+    assertTrue(com.example.ui.ClimaViewModel.shouldAutoRefresh(base, base + 15 * 60_000L + 1_000L))
+  }
+
+  @Test
+  fun ed2FingerprintsIgnoreTimestampAndReactToDisplayedValueChanges() {
+    val base = com.example.model.WeatherSnapshot(
+      cityName = "Ciudad de México",
+      citySubtitle = "CDMX",
+      latitude = 19.43,
+      longitude = -99.13,
+      isCurrentLocation = false,
+      currentTempC = 18.0,
+      apparentTempC = 17.0,
+      weatherCode = 0,
+      isDay = true,
+      conditionKind = WeatherConditionKind.CLEAR_DAY,
+      conditionLabelEs = "Despejado",
+      todayMaxC = 23.0,
+      todayMinC = 10.0,
+      rainProbCurrent = 10,
+      rainMmCurrent = 0.0,
+      windSpeedKmh = 10.0,
+      windGustsKmh = 15.0,
+      windDirectionDeg = 90,
+      uvIndex = 4.84,
+      humidityPercent = 45,
+      pressureHpa = 1015.6,
+      visibilityKm = 15.0,
+      sunriseLabel = "06:50",
+      sunsetLabel = "18:05",
+      sunriseMinutes = 410,
+      sunsetMinutes = 1085,
+      currentMinutes = 720,
+      hourly24 = emptyList(),
+      daily10 = emptyList(),
+      fetchedAtMillis = 1000L,
+    )
+    val newerSameValues = base.copy(fetchedAtMillis = 999_999L, currentMinutes = 760)
+    val fpUv1 = com.example.data.ai.ContextualAiPrompts.widgetFingerprint("UV", base, UserProfile(), TemperatureUnit.CELSIUS, WindUnit.KMH)
+    val fpUv2 = com.example.data.ai.ContextualAiPrompts.widgetFingerprint("UV", newerSameValues, UserProfile(), TemperatureUnit.CELSIUS, WindUnit.KMH)
+    val fpUvChanged = com.example.data.ai.ContextualAiPrompts.widgetFingerprint("UV", base.copy(uvIndex = 5.2), UserProfile(), TemperatureUnit.CELSIUS, WindUnit.KMH)
+    assertEquals(fpUv1, fpUv2)
+    assertFalse(fpUv1 == fpUvChanged)
+
+    val fpSun1 = com.example.data.ai.ContextualAiPrompts.widgetFingerprint("SUN", base, UserProfile(), TemperatureUnit.CELSIUS, WindUnit.KMH)
+    val fpSun2 = com.example.data.ai.ContextualAiPrompts.widgetFingerprint("SUN", newerSameValues, UserProfile(), TemperatureUnit.CELSIUS, WindUnit.KMH)
+    val fpSunNight = com.example.data.ai.ContextualAiPrompts.widgetFingerprint("SUN", base.copy(currentMinutes = 1200), UserProfile(), TemperatureUnit.CELSIUS, WindUnit.KMH)
+    assertEquals(fpSun1, fpSun2)
+    assertFalse(fpSun1 == fpSunNight)
+
+    val fpPressure = com.example.data.ai.ContextualAiPrompts.widgetFingerprint("PRESSURE", base, UserProfile(), TemperatureUnit.CELSIUS, WindUnit.KMH)
+    assertTrue(fpPressure.contains("1016 hPa"))
+  }
 }

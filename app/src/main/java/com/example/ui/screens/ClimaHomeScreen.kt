@@ -32,6 +32,9 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +67,7 @@ import com.example.model.ThermalResponse
 import com.example.model.WeatherConditionKind
 import com.example.ui.ClimaUiState
 import com.example.ui.components.ClimaBackgroundCanvas
+import com.example.ui.components.ClimaPullToRefreshBox
 import com.example.ui.components.rememberIsAppResumed
 import com.example.ui.components.rememberSystemAnimationsEnabled
 import com.example.ui.theme.LocalClimaTokens
@@ -76,6 +81,8 @@ fun ClimaHomeScreen(
   onOpenSettings: () -> Unit,
   onOpenQuickProfile: (ClothingAt15C?) -> Unit,
   onRefreshWeather: () -> Unit,
+  onRefreshWeatherForPull: suspend () -> Boolean = { true },
+  onAutoRefreshIfStale: () -> Unit = {},
   onUseCurrentLocation: () -> Unit,
   onMarkLocationPrompted: () -> Unit,
   onCityQueryChange: (String) -> Unit,
@@ -89,6 +96,14 @@ fun ClimaHomeScreen(
   val animationsEnabled = rememberSystemAnimationsEnabled()
   val isResumed = rememberIsAppResumed()
   val listState = rememberLazyListState()
+  val snackbarHostState = remember { SnackbarHostState() }
+
+  // D2: Silent auto-refresh on open / return from background when data is older than 15 minutes
+  LaunchedEffect(isResumed) {
+    if (isResumed) {
+      onAutoRefreshIfStale()
+    }
+  }
 
   var showCitySheet by rememberSaveable { mutableStateOf(false) }
   var selectedWidget by rememberSaveable { mutableStateOf<WeatherWidgetType?>(null) }
@@ -191,6 +206,7 @@ fun ClimaHomeScreen(
 
   Scaffold(
     containerColor = Color.Transparent,
+    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
     modifier = modifier.fillMaxSize(),
   ) { innerPadding ->
@@ -264,28 +280,46 @@ fun ClimaHomeScreen(
             listOf(tokens.shapeWidgetA, tokens.shapeWidgetB, tokens.shapeWidgetC, tokens.shapeWidgetD)
           }
 
-          LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(top = 84.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier
-              .fillMaxSize()
-              .navigationBarsPadding()
-              .onGloballyPositioned { coords ->
-                homeViewportRect = coords.boundsInWindow()
+          ClimaPullToRefreshBox(
+            enabled = !isOverlayActive,
+            animationsEnabled = animationsEnabled,
+            isResumed = isResumed,
+            canPullFromTop = {
+              listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+            },
+            onRefresh = {
+              val ok = onRefreshWeatherForPull()
+              if (!ok) {
+                snackbarHostState.showSnackbar(
+                  message = "No se pudo actualizar",
+                  duration = SnackbarDuration.Short,
+                )
               }
-              .testTag("home_weather_list"),
+            },
           ) {
-            item(key = "hero_section") {
-              HeroWeatherSection(
-                weather = weather,
-                tempUnit = uiState.settings.temperatureUnit,
-                animationsEnabled = animationsEnabled,
-                isResumed = isResumed,
-                isVisible = isHeroVisible,
-                collapseProgressProvider = { collapseProgress },
-              )
-            }
+            LazyColumn(
+              state = listState,
+              contentPadding = PaddingValues(top = 84.dp, bottom = 28.dp),
+              verticalArrangement = Arrangement.spacedBy(14.dp),
+              modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .onGloballyPositioned { coords ->
+                  homeViewportRect = coords.boundsInWindow()
+                }
+                .testTag("home_weather_list"),
+            ) {
+              item(key = "hero_section") {
+                HeroWeatherSection(
+                  weather = weather,
+                  tempUnit = uiState.settings.temperatureUnit,
+                  animationsEnabled = animationsEnabled,
+                  isResumed = isResumed,
+                  isVisible = isHeroVisible,
+                  refreshSuccessSeq = uiState.lastRefreshSuccessSeq,
+                  collapseProgressProvider = { collapseProgress },
+                )
+              }
 
             item(key = "ai_advice_card") {
               AiAdviceHeroCard(
@@ -404,6 +438,7 @@ fun ClimaHomeScreen(
           }
         }
       }
+    }
 
       // E2: Status-bar protection gradient scrim so scrolling cards never cross clock/icons illegibly
       val scrimBaseColor = tokens.opaqueCardBg.copy(alpha = 1f)
@@ -459,6 +494,7 @@ fun ClimaHomeScreen(
             windUnit = uiState.settings.windUnit,
             hasApiKey = uiState.settings.hasApiKey,
             apiKey = uiState.settings.geminiApiKey,
+            geminiModel = uiState.settings.geminiModel,
             animationsEnabled = animationsEnabled,
             isResumed = isResumed,
             visibleHourBounds = visibleHourBounds,
@@ -479,25 +515,28 @@ fun ClimaHomeScreen(
       // C1: Floating anchored menu for widgets (old WidgetDetailContainerOverlay left intact/unused per Rule 3)
       selectedWidget?.let { widgetType ->
         if (weather != null) {
-          WidgetFloatingMenuOverlay(
-            type = widgetType,
-            originRectInWindow = selectedWidgetBounds,
-            isOpen = isDetailSheetOpen,
-            weather = weather,
-            profile = uiState.profile,
-            tempUnit = uiState.settings.temperatureUnit,
-            windUnit = uiState.settings.windUnit,
-            hasApiKey = uiState.settings.hasApiKey,
-            apiKey = uiState.settings.geminiApiKey,
-            animationsEnabled = animationsEnabled,
-            isResumed = isResumed,
-            ambientPhase = ambientPhase,
-            onRequestClose = { isDetailSheetOpen = false },
-            onDismissComplete = {
-              selectedWidget = null
-              selectedWidgetBounds = null
-            },
-          )
+          key(widgetType) {
+            WidgetFloatingMenuOverlay(
+              type = widgetType,
+              originRectInWindow = selectedWidgetBounds,
+              isOpen = isDetailSheetOpen,
+              weather = weather,
+              profile = uiState.profile,
+              tempUnit = uiState.settings.temperatureUnit,
+              windUnit = uiState.settings.windUnit,
+              hasApiKey = uiState.settings.hasApiKey,
+              apiKey = uiState.settings.geminiApiKey,
+              geminiModel = uiState.settings.geminiModel,
+              animationsEnabled = animationsEnabled,
+              isResumed = isResumed,
+              ambientPhase = ambientPhase,
+              onRequestClose = { isDetailSheetOpen = false },
+              onDismissComplete = {
+                selectedWidget = null
+                selectedWidgetBounds = null
+              },
+            )
+          }
         }
       }
     }

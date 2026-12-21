@@ -3,6 +3,7 @@ package com.example.data.remote
 import android.util.Log
 import com.example.data.local.CachedAiPayload
 import com.example.model.AiWeatherAdvice
+import com.example.model.GeminiModel
 import com.example.model.KeyTestResult
 import com.example.model.TemperatureUnit
 import com.example.model.UserProfile
@@ -24,10 +25,52 @@ import kotlin.math.abs
 
 class GeminiAdvisorRepository {
   companion object {
-    // Fácil de actualizar cuando exista un modelo Flash más reciente:
+    const val GEMINI_FLASH_LITE_MODEL = "gemini-3.5-flash-lite"
     const val GEMINI_FLASH_MODEL = "gemini-3-flash-preview"
     private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
     private const val REFRESH_INTERVAL_MS = 3L * 60L * 60L * 1000L
+
+    internal fun isQuotaOrRateLimit(httpCode: Int, responseBody: String): Boolean {
+      return httpCode == 429 || responseBody.contains("RESOURCE_EXHAUSTED", ignoreCase = true)
+    }
+
+    internal fun buildGenerationConfig(
+      model: GeminiModel,
+      maxOutputTokens: Int? = null,
+      responseMimeType: String? = null,
+      legacyTemperature: Double? = null,
+      includeLegacyThinkingBudget: Boolean = false,
+    ): JSONObject = JSONObject().apply {
+      if (maxOutputTokens != null) put("maxOutputTokens", maxOutputTokens)
+      if (responseMimeType != null) put("responseMimeType", responseMimeType)
+      // gemini-3.5-flash-lite rejects deprecated sampling params (temperature, top_p, top_k)
+      // and uses default "minimal" thinking level without thinkingConfig.
+      if (model == GeminiModel.FLASH) {
+        if (legacyTemperature != null) put("temperature", legacyTemperature)
+        if (includeLegacyThinkingBudget) {
+          put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+        }
+      }
+    }
+
+    internal suspend fun <T> runWithSilentFallback(
+      preferredModel: GeminiModel,
+      shouldFallback: (T) -> Boolean,
+      isQuota: (T) -> Boolean,
+      nonQuotaFailure: (fallbackResult: T) -> T,
+      block: suspend (GeminiModel) -> T,
+    ): T {
+      val primaryResult = block(preferredModel)
+      if (!shouldFallback(primaryResult)) return primaryResult
+      Log.d("ClimaAiDiag", "Silent model fallback triggered")
+      val fallbackResult = block(preferredModel.fallback)
+      // Surface QuotaExceeded ONLY when BOTH models fail due to quota/rate limit.
+      return if (isQuota(fallbackResult) && !isQuota(primaryResult)) {
+        nonQuotaFailure(fallbackResult)
+      } else {
+        fallbackResult
+      }
+    }
   }
 
   private val json = Json { ignoreUnknownKeys = true }
@@ -36,10 +79,24 @@ class GeminiAdvisorRepository {
     .readTimeout(25, TimeUnit.SECONDS)
     .build()
 
-  suspend fun testApiKey(rawKey: String): KeyTestResult = withContext(Dispatchers.IO) {
+  suspend fun testApiKey(
+    rawKey: String,
+    preferredModel: GeminiModel = GeminiModel.FLASH_LITE,
+  ): KeyTestResult = withContext(Dispatchers.IO) {
     val key = rawKey.trim()
     if (key.isEmpty()) return@withContext KeyTestResult.InvalidKey
 
+    runWithSilentFallback(
+      preferredModel = preferredModel,
+      shouldFallback = { it is KeyTestResult.QuotaExceeded || it is KeyTestResult.ServerError },
+      isQuota = { it is KeyTestResult.QuotaExceeded },
+      nonQuotaFailure = { KeyTestResult.ServerError(503) },
+    ) { model ->
+      executeTestApiKey(key, model)
+    }
+  }
+
+  private fun executeTestApiKey(key: String, model: GeminiModel): KeyTestResult {
     val bodyJson = JSONObject().apply {
       put(
         "contents",
@@ -52,27 +109,28 @@ class GeminiAdvisorRepository {
       )
       put(
         "generationConfig",
-        JSONObject().apply {
-          put("maxOutputTokens", 8)
-          put("temperature", 0.0)
-        },
+        buildGenerationConfig(
+          model = model,
+          maxOutputTokens = 16,
+          legacyTemperature = 0.0,
+        ),
       )
     }
 
     val request = Request.Builder()
-      .url("$BASE_URL/$GEMINI_FLASH_MODEL:generateContent")
+      .url("$BASE_URL/${model.modelId}:generateContent")
       .header("Content-Type", "application/json")
       .header("x-goog-api-key", key)
       .post(bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
       .build()
 
-    try {
+    return try {
       okHttpClient.newCall(request).execute().use { response ->
         val code = response.code
         val responseBody = response.body?.string().orEmpty()
         when {
           code in 200..299 -> KeyTestResult.Valid
-          code == 429 -> KeyTestResult.QuotaExceeded
+          isQuotaOrRateLimit(code, responseBody) -> KeyTestResult.QuotaExceeded
           code == 401 || code == 403 -> KeyTestResult.InvalidKey
           code == 400 -> {
             val lower = responseBody.lowercase()
@@ -110,13 +168,13 @@ class GeminiAdvisorRepository {
       UnitFormatter.formatTemp(snapshot.apparentTempC, tempUnit),
       UnitFormatter.formatTemp(snapshot.todayMaxC, tempUnit),
       UnitFormatter.formatTemp(snapshot.todayMinC, tempUnit),
-      "${snapshot.rainProbCurrent}%",
-      String.format(java.util.Locale.US, "%.1f", snapshot.rainMmCurrent),
+      UnitFormatter.formatRainProb(snapshot.rainProbCurrent),
+      UnitFormatter.formatRainMm(snapshot.rainMmCurrent),
       UnitFormatter.formatWind(snapshot.windSpeedKmh, windUnit),
       UnitFormatter.formatWind(snapshot.windGustsKmh, windUnit),
-      String.format(java.util.Locale.US, "%.1f", snapshot.uvIndex),
-      "${snapshot.humidityPercent}%",
-      "${snapshot.pressureHpa.toInt()}hPa",
+      UnitFormatter.formatUv(snapshot.uvIndex),
+      UnitFormatter.formatHumidity(snapshot.humidityPercent),
+      UnitFormatter.formatPressure(snapshot.pressureHpa),
       UnitFormatter.formatVisibility(snapshot.visibilityKm, windUnit),
       snapshot.sunriseLabel,
       snapshot.sunsetLabel,
@@ -157,11 +215,27 @@ class GeminiAdvisorRepository {
     profile: UserProfile,
     tempUnit: TemperatureUnit,
     windUnit: WindUnit,
+    preferredModel: GeminiModel = GeminiModel.FLASH_LITE,
   ): AdviceFetchResult = withContext(Dispatchers.IO) {
     val key = apiKey.trim()
     if (key.isEmpty()) return@withContext AdviceFetchResult.InvalidOrAuthError
 
     val prompt = buildAnonymousPrompt(snapshot, profile, tempUnit, windUnit)
+    runWithSilentFallback(
+      preferredModel = preferredModel,
+      shouldFallback = { it is AdviceFetchResult.QuotaExceeded || it is AdviceFetchResult.TransientError },
+      isQuota = { it is AdviceFetchResult.QuotaExceeded },
+      nonQuotaFailure = { AdviceFetchResult.TransientError },
+    ) { model ->
+      executeAdviceCall(key, prompt, model)
+    }
+  }
+
+  private fun executeAdviceCall(
+    key: String,
+    prompt: String,
+    model: GeminiModel,
+  ): AdviceFetchResult {
     val bodyJson = JSONObject().apply {
       put(
         "contents",
@@ -174,26 +248,27 @@ class GeminiAdvisorRepository {
       )
       put(
         "generationConfig",
-        JSONObject().apply {
-          put("temperature", 0.4)
-          put("responseMimeType", "application/json")
-        },
+        buildGenerationConfig(
+          model = model,
+          responseMimeType = "application/json",
+          legacyTemperature = 0.4,
+        ),
       )
     }
 
     val request = Request.Builder()
-      .url("$BASE_URL/$GEMINI_FLASH_MODEL:generateContent")
+      .url("$BASE_URL/${model.modelId}:generateContent")
       .header("Content-Type", "application/json")
       .header("x-goog-api-key", key)
       .post(bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
       .build()
 
-    try {
+    return try {
       okHttpClient.newCall(request).execute().use { response ->
         val code = response.code
         val bodyStr = response.body?.string().orEmpty()
         when {
-          code == 429 -> AdviceFetchResult.QuotaExceeded
+          isQuotaOrRateLimit(code, bodyStr) -> AdviceFetchResult.QuotaExceeded
           code == 401 || code == 403 -> AdviceFetchResult.InvalidOrAuthError
           code !in 200..299 -> AdviceFetchResult.TransientError
           else -> {
@@ -233,15 +308,36 @@ class GeminiAdvisorRepository {
     apiKey: String,
     prompt: String,
     maxChars: Int = 640,
+    preferredModel: GeminiModel = GeminiModel.FLASH_LITE,
   ): ShortTextResult = withContext(Dispatchers.IO) {
     val key = apiKey.trim()
     if (key.isEmpty()) return@withContext ShortTextResult.InvalidOrAuthError
 
-    val firstAttempt = executeShortTextCall(key, prompt, maxChars, includeThinkingConfig = true)
-    if (firstAttempt.shouldRetryWithoutThinking) {
-      executeShortTextCall(key, prompt, maxChars, includeThinkingConfig = false).result
-    } else {
-      firstAttempt.result
+    runWithSilentFallback(
+      preferredModel = preferredModel,
+      shouldFallback = { it is ShortTextResult.QuotaExceeded || it is ShortTextResult.TransientError },
+      isQuota = { it is ShortTextResult.QuotaExceeded },
+      nonQuotaFailure = { ShortTextResult.TransientError },
+    ) { model ->
+      val useThinking = model == GeminiModel.FLASH
+      val firstAttempt = executeShortTextCall(
+        key = key,
+        prompt = prompt,
+        maxChars = maxChars,
+        model = model,
+        includeThinkingConfig = useThinking,
+      )
+      if (firstAttempt.shouldRetryWithoutThinking) {
+        executeShortTextCall(
+          key = key,
+          prompt = prompt,
+          maxChars = maxChars,
+          model = model,
+          includeThinkingConfig = false,
+        ).result
+      } else {
+        firstAttempt.result
+      }
     }
   }
 
@@ -254,6 +350,7 @@ class GeminiAdvisorRepository {
     key: String,
     prompt: String,
     maxChars: Int,
+    model: GeminiModel,
     includeThinkingConfig: Boolean,
   ): ShortCallOutcome {
     val bodyJson = JSONObject().apply {
@@ -268,21 +365,17 @@ class GeminiAdvisorRepository {
       )
       put(
         "generationConfig",
-        JSONObject().apply {
-          put("temperature", 0.35)
-          put("maxOutputTokens", 1024)
-          if (includeThinkingConfig) {
-            put(
-              "thinkingConfig",
-              JSONObject().put("thinkingBudget", 0),
-            )
-          }
-        },
+        buildGenerationConfig(
+          model = model,
+          maxOutputTokens = 1024,
+          legacyTemperature = 0.35,
+          includeLegacyThinkingBudget = includeThinkingConfig,
+        ),
       )
     }
 
     val request = Request.Builder()
-      .url("$BASE_URL/$GEMINI_FLASH_MODEL:generateContent")
+      .url("$BASE_URL/${model.modelId}:generateContent")
       .header("Content-Type", "application/json")
       .header("x-goog-api-key", key)
       .post(bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -293,7 +386,7 @@ class GeminiAdvisorRepository {
         val code = response.code
         val bodyStr = response.body?.string().orEmpty()
         when {
-          code == 429 -> ShortCallOutcome(ShortTextResult.QuotaExceeded)
+          isQuotaOrRateLimit(code, bodyStr) -> ShortCallOutcome(ShortTextResult.QuotaExceeded)
           code == 401 || code == 403 -> ShortCallOutcome(ShortTextResult.InvalidOrAuthError)
           code == 400 -> {
             val lower = bodyStr.lowercase()
@@ -467,8 +560,8 @@ class GeminiAdvisorRepository {
 
       Datos del clima (unidades preferidas ${tempUnit.symbol} y ${windUnit.symbol}):
       - Actual: ${snapshot.conditionLabelEs}, temp ${UnitFormatter.formatTemp(snapshot.currentTempC, tempUnit)}, sensación térmica ${UnitFormatter.formatTemp(snapshot.apparentTempC, tempUnit)}, sensación personal ajustada ${UnitFormatter.formatTemp(personalApparentC, tempUnit)}, máx ${UnitFormatter.formatTemp(snapshot.todayMaxC, tempUnit)}, mín ${UnitFormatter.formatTemp(snapshot.todayMinC, tempUnit)}.
-      - Lluvia actual: ${snapshot.rainProbCurrent}% (${String.format(java.util.Locale.US, "%.1f", snapshot.rainMmCurrent)} mm). Viento: ${UnitFormatter.formatWind(snapshot.windSpeedKmh, windUnit)}, ráfagas ${UnitFormatter.formatWind(snapshot.windGustsKmh, windUnit)}.
-      - UV: ${String.format(java.util.Locale.US, "%.1f", snapshot.uvIndex)}, Humedad: ${snapshot.humidityPercent}%, Presión: ${snapshot.pressureHpa.toInt()} hPa, Visibilidad: ${UnitFormatter.formatVisibility(snapshot.visibilityKm, windUnit)}, Amanecer ${snapshot.sunriseLabel}, Atardecer ${snapshot.sunsetLabel}.
+      - Lluvia actual: ${UnitFormatter.formatRainProb(snapshot.rainProbCurrent)} (${UnitFormatter.formatRainMm(snapshot.rainMmCurrent)}). Viento: ${UnitFormatter.formatWind(snapshot.windSpeedKmh, windUnit)}, ráfagas ${UnitFormatter.formatWind(snapshot.windGustsKmh, windUnit)}.
+      - UV: ${UnitFormatter.formatUv(snapshot.uvIndex)}, Humedad: ${UnitFormatter.formatHumidity(snapshot.humidityPercent)}, Presión: ${UnitFormatter.formatPressure(snapshot.pressureHpa)}, Visibilidad: ${UnitFormatter.formatVisibility(snapshot.visibilityKm, windUnit)}, Amanecer ${snapshot.sunriseLabel}, Atardecer ${snapshot.sunsetLabel}.
       - Hora de salida (${profile.departureHour}:00): ${departureHourItem?.let { UnitFormatter.formatTemp(it.tempC, tempUnit) + ", lluvia " + it.rainProbability + "%" } ?: "N/D"}.
       - Hora de regreso (${profile.returnHour}:00): ${returnHourItem?.let { UnitFormatter.formatTemp(it.tempC, tempUnit) + ", lluvia " + it.rainProbability + "%" } ?: "N/D"}.
       - Próximas 12 h: $next12h
