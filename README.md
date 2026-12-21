@@ -140,11 +140,36 @@ No user accounts, no ads, and no third-party analytics or trackers.
 
 ## Capturas / Screenshots
 
-> *Espacio reservado para las capturas de la versión 1.0.* / *Placeholder ready for v1.0 screenshots.*
+<div align="center">
+  <table>
+    <thead>
+      <tr>
+        <th align="center">Inicio / Home</th>
+        <th align="center">Pronóstico / Forecast</th>
+        <th align="center">Detalles / Details</th>
+        <th align="center">Perfil térmico / Profile</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td align="center">
+          <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" alt="Inicio / Home" width="210" />
+        </td>
+        <td align="center">
+          <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" alt="Pronóstico y menú flotante / Forecast &amp; floating menu" width="210" />
+        </td>
+        <td align="center">
+          <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" alt="Widgets de detalle / Detail widgets" width="210" />
+        </td>
+        <td align="center">
+          <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" alt="Perfil térmico rápido / Quick thermal profile" width="210" />
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
 
-| Inicio / Home | Menú flotante / Floating menu | Vista completa / Full-screen | Ajustes / Settings |
-| :---: | :---: | :---: | :---: |
-| *Próximamente* | *Próximamente* | *Próximamente* | *Próximamente* |
+> *Nota / Note:* Las capturas se leen directamente de `fastlane/metadata/android/en-US/images/phoneScreenshots/` (`1.png`–`4.png`). Si agregas o quitas imágenes (por ejemplo `5.png`), ajusta las columnas correspondientes en esta tabla. / *Screenshots are served directly from `fastlane/metadata/android/en-US/images/phoneScreenshots/` (`1.png`–`4.png`). If you add or remove images (e.g., `5.png`), update the columns in this table accordingly.*
 
 ---
 

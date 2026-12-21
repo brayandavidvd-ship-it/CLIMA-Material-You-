@@ -1,0 +1,6 @@
+• Fixed floating menu sizing and positioning across hourly, daily, and widget views so content opens completely without clipping and respects system bars.
+• Added bottom fade scroll indicator for floating menus when long AI responses exceed the max height.
+• Unified UV (1 rounded decimal) and pressure (rounded hPa) formatting everywhere.
+• Improved persistent contextual AI cache and added relative update timestamp on the home screen.
+• Added expressive pull-to-refresh and silent 15-minute auto-refresh on resume.
+• Added Gemini model selector (3.5 Flash-Lite default and 3 Flash) with silent automatic fallback.

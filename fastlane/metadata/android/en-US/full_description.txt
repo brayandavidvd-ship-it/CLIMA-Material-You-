@@ -1,0 +1,29 @@
+Clima is a clean, expressive Android weather app built with Material You and Material Design 3 Expressive. Powered by open forecast data from Open-Meteo, it delivers current conditions and forecasts with zero ads, no accounts, and no trackers.
+
+Material You & Expressive Design
+• Dynamic organic hero shape that morphs according to the current sky condition.
+• Pure geometric animated weather models drawn directly on Canvas, with subtle layered backgrounds and scroll parallax.
+• Opaque sticky summary capsule that adapts smoothly as you scroll, plus System, Light, and Dark themes with Android 12+ dynamic color.
+• Clean edge-to-edge layout supporting both Celsius/Fahrenheit and km/h/mph.
+
+Current Conditions & Forecasts
+• Live current temperature, feels-like temperature, daily high/low, condition label, and subtle relative update timestamp.
+• Pull-to-refresh gesture with an expressive morphing indicator and silent background refresh when cached data is older than 15 minutes.
+• 24-hour and 10-day horizontal forecast strips with animated shared-clock icons and temperature range bars.
+• Anchored floating detail menus for any hour, day, or widget that size dynamically to their content without clipping, respecting system bars.
+• 8 detail widgets — Rain, Wind, UV Index, Humidity, Pressure, Visibility, Apparent Temp, and Sunrise/Sunset — each expandable to a full-screen interactive view with charts, honest current scales, sun arc, and Predictive Back support.
+
+Personal Thermal Profile (Local-First)
+• Optional 3-step onboarding (typical outfit at 15 °C, commute mode, and schedule).
+• Optional Evening Check-In reminder to record how comfortable you felt and calibrate your thermal offset locally on your device.
+
+Optional AI Outfit Tips (BYOK — Gemini)
+• Bring your own Google Gemini API key directly in Settings to unlock personalized outfit advice and on-demand "Ask AI" explanations in hourly, daily, and widget menus.
+• Choose between Gemini 3.5 Flash-Lite (default, fast) and Gemini 3 Flash with silent automatic fallback on rate limits.
+• Persistent local cache avoids redundant requests when weather values have not changed.
+• Works 100% locally without an API key, with no empty placeholders or intrusive prompts.
+
+Privacy
+All preferences, comfort history, and your optional API key remain strictly on your device. When you choose to query Gemini, only an anonymous summary of your thermal profile and forecast data is sent.
+
+Note: The in-app interface is currently localized in Spanish (es-MX).

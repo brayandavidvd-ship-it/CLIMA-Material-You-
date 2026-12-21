@@ -1,0 +1,6 @@
+• Corrección de tamaño y posición en menús flotantes de horas, días y widgets para abrirse completos sin recortes y respetando las barras del sistema.
+• Degradado inferior de desplazamiento en menús flotantes cuando una respuesta larga de IA supera la altura máxima.
+• Formato unificado para índice UV (1 decimal redondeado) y presión (hPa redondeado) en toda la app.
+• Caché persistente de respuestas de IA contextuales y etiqueta discreta de última actualización en el inicio.
+• Pull-to-refresh expresivo y actualización silenciosa al volver tras más de 15 minutos.
+• Selector de modelo de Gemini (3.5 Flash-Lite predeterminado y 3 Flash) con respaldo automático silencioso.

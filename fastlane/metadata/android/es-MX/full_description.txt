@@ -1,0 +1,27 @@
+Clima es una aplicación Android de pronóstico del tiempo clara y expresiva, diseñada con Material You y Material Design 3 Expressive. Utiliza datos meteorológicos abiertos de Open-Meteo y funciona sin anuncios, sin cuentas y sin rastreadores.
+
+Diseño Material You y Expressive
+• Forma orgánica principal que cambia suavemente según la condición meteorológica actual.
+• Modelos geométricos animados dibujados directamente en Canvas, con fondo atmosférico por capas y paralaje sutil al desplazarte.
+• Cápsula superior fija y opaca que resume temperatura y condición al hacer scroll, además de temas Sistema, Claro y Oscuro con color dinámico en Android 12+.
+• Diseño de borde a borde con unidades intercambiables (°C / °F y km/h / mph).
+
+Condiciones actuales y pronósticos
+• Temperatura actual, sensación térmica, máxima/mínima del día, condición y etiqueta discreta de última actualización.
+• Actualización al deslizar hacia abajo (pull-to-refresh) con indicador expresivo y actualización silenciosa al volver si los datos superan los 15 minutos.
+• Tiras horizontales de pronóstico por horas (24 h) y 10 días con iconos animados sincronizados y barras de rango térmico.
+• Menús flotantes anclados para horas, días y widgets que ajustan su altura real al contenido sin recortes y respetando las barras del sistema.
+• 8 widgets de detalle — Lluvia, Viento, Índice UV, Humedad, Presión, Visibilidad, Sensación térmica y Amanecer/Atardecer — cada uno ampliable a pantalla completa interactiva con gráficas explorables, escalas actuales, arco solar y soporte de Predictive Back.
+
+Perfil térmico personal (local primero)
+• Configuración inicial opcional en 3 pasos (ropa habitual a 15 °C, medio de traslado y horarios).
+• Recordatorio opcional de Cierre del día para registrar cómo sentiste el clima y calibrar tu ajuste térmico personal localmente en el dispositivo.
+
+Consejos opcionales con IA (BYOK — Gemini)
+• Ingresa tu propia clave API de Gemini en Ajustes para activar recomendaciones personalizadas de vestimenta y el botón bajo demanda «Preguntar a la IA» en menús y widgets.
+• Elige entre Gemini 3.5 Flash-Lite (predeterminado, más rápido) y Gemini 3 Flash, con respaldo automático silencioso ante límites de cuota.
+• Caché local persistente para evitar consultas innecesarias cuando los valores mostrados no cambian.
+• Sin clave API, la app funciona al 100 % sin espacios vacíos ni avisos molestos.
+
+Privacidad
+Tu perfil, historial de confort, ajustes y clave API opcional se almacenan únicamente en tu dispositivo. Al consultar Gemini solo se envía un resumen anónimo de tu perfil térmico junto con los datos del pronóstico.
